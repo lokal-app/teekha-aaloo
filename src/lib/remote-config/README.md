@@ -1,11 +1,12 @@
-# lib/remoteConfig — adapter slot
+# lib/remote-config — adapter slot
 
 **Contract:** `types.ts` (`RemoteConfigAdapter`). **Public API:** `index.ts` — `loadRemoteConfig`,
 `getFlag`, `getRemoteString`, `getRemoteNumber`. **Ships as:** no-op `adapter.ts` (fallbacks only).
 
 **Recommended vendor (pre-approved):** Firebase Remote Config — `@react-native-firebase/remote-config`.
 
-**Wiring steps** (`/add-adapter remoteConfig firebase` → adapter-wirer):
+**Wiring steps** (`/add-adapter remote-config firebase` → adapter-wirer):
+
 1. User runs `! pnpm exec expo install @react-native-firebase/app @react-native-firebase/remote-config`.
 2. Config plugin + Firebase config files per env in `app.config.ts`.
 3. Implement `adapter.ts`: `setDefaults`, `fetchAndActivate` with a short timeout, typed getters.
