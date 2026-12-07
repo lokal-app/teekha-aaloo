@@ -12,7 +12,7 @@ Everything in this part ships inline in the template repo's `.claude/` — the c
 | 4. Hard gates | Hooks (`.claude/settings.json` + `.claude/hooks/*`) | Block violations with exit codes — no reasoning involved |
 | 5. External knowledge | MCP servers (`.mcp.json`): Figma, Postman. Design-system truth: the installed Kagaz package (`node_modules/@lokal-app/kagaz-components/src/**/*.types.ts` JSDoc) + `.claude/figma/component-map.json` | Design, API-contract and component-API truth on tap |
 | 6. Distribution *(optional — TODO, see B9)* | Org plugin + marketplace | One versioned harness for every app — only if cross-app drift becomes a real problem |
-| 7. CI backstop | GitHub Actions `quality.yml` (lint + type-check + `kagaz:check`) | Deterministic enforcement even when code wasn't written in Claude Code (no AI review in CI — B10) |
+| 7. CI backstop | GitHub Actions `quality.yml` (lint + type-check + `kagaz:check` + `knip`) | Deterministic enforcement even when code wasn't written in Claude Code (no AI review in CI — B10) |
 
 Determinism comes from the **gates between steps** (lint, type-check, `kagaz:check`, schema validation — exit codes, not reasoning), never from longer prompts. The mega-agent anti-pattern (all rules in one giant description) remains rejected.
 
@@ -44,7 +44,7 @@ rn-template/
 │   │   └── validate.mjs               schema gate
 │   └── state/                         (gitignored) pipeline scratch space
 ├── .github/workflows/
-│   └── quality.yml                    lint + type-check + kagaz:check on every PR
+│   └── quality.yml                    lint + type-check + kagaz:check + knip on every PR
 └── src/**/CLAUDE.md                   scoped rules (B4)
 ```
 
@@ -88,19 +88,25 @@ Full text: docs/ARCHITECTURE.md (§A7 = the design-system contract).
   (@lokal-app/kagaz-token-police) is OPT-IN: only when the developer asks, via /enable-token-police.
 
 ## Where new code goes
-- Pure helper (no React, no side effects)        → src/utils/
+- Pure helper (no React, no side effects) → nearest home by consumer: one screen → its folder;
+  one store area → stores/<area>/utils/; one feature → its utils.ts; domain-neutral or ≥2 areas →
+  src/utils/ (imports nothing from src/, not even types; no backend ids — those go in transformer.ts)
 - Infrastructure / integration (no business)     → src/lib/
 - Isolated feature (4-of-4: own domain, terminal navigator, no spine state,
   deletable in one PR)                            → src/features/<name>/
 - Otherwise (the common case) → spine: api/<resource>/ • components/<area|common|shell|icons>/ •
   screens/<area>/<screen>/ • stores/<area>/ • hooks/use<Name>.ts (hooks/ is the ONE flat folder)
+- UI above screens (§A8.1): one screen → that screen; navigable / has a result → a route (modal
+  presentation); app-wide → components/overlays/<Name>Overlay.tsx + stores/<area>/<name>OverlayStore
+  (reads only its own store, navigationRef, lib/analytics; no api; mounted once, anywhere).
 - New top-level src/ folder, new shell primitive, new dependency, Kagaz version change → STOP, ADR
   (Kagaz upgrades only via /kagaz-upgrade).
 
 ## Dependency direction (one-way)
 theme → Kagaz only • components/ui → Kagaz only (the gateway) • utils → nothing • lib → utils
 only (never Kagaz) • hooks → lib+utils+theme • components/shell → ui+theme+utils •
-components/* → ui+shell+icons+theme+utils+hooks (NEVER api/stores/screens, NEVER @lokal-app/*) •
+components/* → ui+shell+icons+theme+utils+hooks (NEVER api/stores/screens, NEVER @lokal-app/*;
+components/overlays/ adds only its own overlay store + navigationRef + lib/analytics) •
 stores → lib+utils • api → lib+utils • screens → all of the above (Kagaz via ui only) •
 features → leaf (never other features, never spine stores/screens). Components never fetch or
 read stores — data arrives via props.
@@ -154,7 +160,9 @@ at layer roots, never cascading, never partial; only components/ui re-exports Ka
 ## Always
 t() for every user-facing string INCLUDING Kagaz label/accessibility props (never rely on
 Kagaz's English defaults) • lib/logger not console • FlashList not FlatList • expo-image not
-Image • dayjs • zod • no any/ts-ignore/non-null on optional tokens.
+Image • dayjs • zod • no any/ts-ignore/non-null on optional tokens • React Compiler is on: no
+useMemo/useCallback/memo without a `// MEMO: <reason>`, never disable react-hooks rules, deps =
+specific fields (never render-created objects), effects only to sync with outside systems.
 
 ## Workflow
 Scaffold via skills: /create-screen /create-component /add-api-resource /add-store
@@ -162,7 +170,7 @@ Scaffold via skills: /create-screen /create-component /add-api-resource /add-sto
 /add-skin /kagaz-upgrade (+ /enable-token-police, only when the developer asks). Delegate UI work to ui-implementer, Figma→Kagaz mapping to
 kagaz-resolver, reviews to pr-reviewer, placement questions to architecture-guard.
 After edits, hooks run lint on changed files and type-check at Stop — fix failures before
-finishing; never disable a rule to pass. pnpm check-all = lint + type-check + kagaz:check.
+finishing; never disable a rule to pass. pnpm check-all = lint + type-check + kagaz:check + knip.
 ```
 
 ## B3. `.claude/rules/styling.md` (path-glob rule — fires on every `.tsx` touch)
@@ -239,7 +247,9 @@ constants go to constants.ts), index.ts, optional useTrack.ts (≥2 analytics ev
 lib/analytics wrapper, base payload once, called only from the data hook), optional
 constants.ts (snap points, Figma content dimensions with node cited), optional components/,
 optional variants/ (A/B: presentation-only variants sharing ONE data hook, ONE route, ONE
-useTrack; the screen file is the switcher; sibling -v2 screen folders forbidden).
+useTrack; the screen file is the switcher; sibling -v2 screen folders forbidden), optional
+<job>.ts pure helpers (no React/stores/navigation/I/O; may read api app types; imported only by
+this screen's data hook; never re-exported; a second consumer moves them — §A6.6).
 UI = Kagaz, imported ONLY from @/components/ui (shared + brand-only pieces), layout
 via VStack/HStack/Box token props, text via Kagaz <Text variant color>, all labels via t().
 Wrap in ONE shell <Screen>; branch all four states with shell LoadingState/ErrorState/
@@ -258,6 +268,7 @@ Kagaz is the design system. ui/ = the Kagaz GATEWAY (own CLAUDE.md): pass-throug
 the only importer of @lokal-app/kagaz-*; everything here imports Kagaz from @/components/ui.
 shell/ = the CLOSED six app-shell pieces (own CLAUDE.md). icons/ = app icons Kagaz lacks (own
 CLAUDE.md). <area>/ = shared by ≥2 screens of one area. common/ = cross-area business components.
+overlays/ = global overlays (§A8.1): <Name>Overlay.tsx, mounted once, returns null while hidden.
 Every component here composes Kagaz (shared components, primitives, and this app's brand
 /components) and carries THIS app's business meaning (BookingCard, OrderSummary). Forbidden:
 re-creating, wrapping, re-exporting or restyling a Kagaz component (shared or brand); naming a
@@ -265,7 +276,9 @@ component like a Kagaz export; components/ui/; a brand-unique design-system comp
 in @lokal-app/kagaz-brand-<brand>/components). Kagaz lacks something → Kagaz gap protocol
 (docs/ARCHITECTURE.md §A7.7): // KAGAZ-GAP(<url>) + docs/kagaz-gaps.md row.
 NOTHING here fetches data, reads stores, or navigates — data arrives via props, events leave
-via callbacks. No screen-specific components here (those live inside the screen folder).
+via callbacks. Sole exception: overlays/ may read its OWN use<Name>OverlayStore and call
+navigationRef + lib/analytics — still never api/, other stores, screens/ or React Native Modal.
+No screen-specific components here (those live inside the screen folder).
 Styling per the absolute pattern: Kagaz props → primitives' token props → createStyles(tokens).
 ```
 
@@ -289,7 +302,7 @@ Imports: Kagaz packages only (+ @/theme inside adapters). Nothing else from src/
 **`src/components/shell/CLAUDE.md`**
 ```markdown
 # components/shell/ — the app shell Kagaz deliberately leaves to apps (CLOSED list)
-Exactly six: Screen, LoadingState, ErrorState, EmptyState, BottomSheet/, ToastMessage + index.ts.
+Exactly six: Screen, LoadingState, ErrorState, EmptyState, BottomSheet (in bottom-sheet/), ToastMessage + index.ts.
 A seventh file fails lint (design-system/locked-folders); extending = ADR proving Kagaz won't own it.
 Built ONLY from @/components/ui (Spinner, Text, Button, FloatingSnackbar, VStack…)
 + createStyles(tokens) + the one locked-stack lib each wraps (safe-area-context,
@@ -338,10 +351,12 @@ changes only through /kagaz-upgrade.
 **`src/stores/CLAUDE.md`**
 ```markdown
 # stores/ — Zustand client state
-stores/<area>/<name>Store.ts + index.ts barrel. State type + Actions type; actions defined
+stores/<area>/<name>Store.ts + index.ts barrel (+ utils/? — pure helpers for this area's stores
+only, imports src/utils/ only, §A6.6). State type + Actions type; actions defined
 inside create(); selector-only consumption (useXStore(s => s.field)); getState() only outside
 React. persist → MMKV adapter from lib/storage with explicit partialize. NEVER server data
-(that's React Query's cache), never at stores/ root, never imported by components/.
+(that's React Query's cache), never at stores/ root, never imported by components/ (sole
+exception: components/overlays/ reads its own <name>OverlayStore — client state only, §A8.1).
 Scaffold with /add-store.
 ```
 
@@ -349,7 +364,7 @@ Scaffold with /add-store.
 ```markdown
 # lib/ — infrastructure ONLY (the cardinal rule)
 Integrations and adapters: api-client, logger, storage, i18n, permissions, toast + vendor slots
-(analytics, crash, push, remoteConfig, observability, payment). A slot = index.ts (public
+(analytics, crash, push, remote-config, observability, payment). A slot = index.ts (public
 API) + types.ts (contract) + adapter.ts (impl; ships as no-op). Swap vendors by replacing
 adapter.ts only (/add-adapter). NO business code, NO imports from spine/features/theme, NO
 Kagaz and no UI: lib/toast's showToast() renders nothing (shell/ToastMessage does).
@@ -367,16 +382,26 @@ enum). Refresh token → secureStorage; access token → MMKV. Never AsyncStorag
 # features/ — isolated business code (4-of-4 or it's spine)
 Admission test (ALL must hold): own domain model • terminal navigator boundary • zero spine
 state read/write • deletable in one PR. Shape: api/, components/, screens/, stores?/, hooks?/,
-navigator.tsx, types.ts, index.ts (the ONLY public surface). Never import another feature,
+navigator.tsx, types.ts, utils.ts?, index.ts (the ONLY public surface). Never import another feature,
 never import spine stores/screens. Spine mounts the feature only via its barrel + navigator.
 Scaffold with /create-feature (it runs the admission test first).
 ```
 
 **`src/utils/CLAUDE.md`**
 ```markdown
-# utils/ — pure helpers
-No React, no hooks, no side effects, no framework imports, no I/O. Deterministic
-input → output. If it needs a hook → src/hooks/. If it touches a vendor/integration → lib/.
+# utils/ — pure helpers (domain-neutral or shared by ≥2 areas)
+No React, no hooks, no side effects, no I/O, no clock/randomness (take `now` as a param).
+Deterministic input → output. Needs a hook → src/hooks/. Touches a vendor → lib/.
+Imports: other utils/ files + pure npm libs (zod, dayjs) ONLY — nothing else from src/, not
+even types: take structural parameter types ({ price: number }), not app types.
+Admission: domain-neutral (format, time, phone, JSON, maths) OR consumers in ≥2 areas. One
+consuming area → nearest home (§A6.6): screen folder <job>.ts • stores/<area>/utils/ •
+features/<x>/utils.ts.
+Never here: backend ids / wire enum values (→ api/<resource>/transformer.ts maps them to app
+values), env values (→ lib/env), strings (→ translations), tokens (→ @/theme), screen constants.
+One topic per camelCase file, named exports, one-line JSDoc per export. Flat until a topic has
+≥3 files → a kebab-case subfolder. No index.ts, no helpers.ts/common.ts/misc.ts grab-bags.
+Promotion/demotion is a move in the PR that changes the consumer count — never a copy.
 ```
 
 
@@ -426,7 +451,12 @@ You are the architecture guard for a rn-template app. Source of truth: root CLAU
 + scoped CLAUDE.md files + docs/ARCHITECTURE.md (this repo's constitution; §A7 = Kagaz).
 Given a feature/change description, output a PLACEMENT PLAN:
 1. Run the decision tree (utils → lib → features 4-of-4 → spine). For features/, evaluate
-   each of the 4 criteria explicitly with evidence; one failure = spine.
+   each of the 4 criteria explicitly with evidence; one failure = spine. For every pure
+   helper, run the §A6.6 ladder: count its consumers (grep), place it at the nearest home,
+   reject src/utils/ for a one-area domain helper, and route backend ids / wire enum values
+   to the owning transformer.ts. For every overlay, name its kind by scope (§A8.1: screen-local,
+   route, global) with the reason; a global overlay needs API-free content (else route) and
+   gets components/overlays/<Name>Overlay.tsx + stores/<area>/<name>OverlayStore.ts.
 2. For every UI element in the change run Kagaz step 0: name the Kagaz export that covers it —
    shared (node_modules/@lokal-app/kagaz-components/src/*/*.types.ts) or this app's brand
    (node_modules/@lokal-app/kagaz-brand-<brand>/src/components/*/*.types.ts, /icons), per
@@ -488,6 +518,12 @@ build a look-alike. Only when the task explicitly approves a temporary compositi
 components/common/ from Kagaz primitives with the // KAGAZ-GAP(<url>) first line and add the
 docs/kagaz-gaps.md row.
 components/shell is a closed list of six — never add a seventh.
+Global overlays (§A8.1) live in components/overlays/: they may read only their own
+use<Name>OverlayStore, navigationRef and lib/analytics; return null while hidden; handle Back
+and screen-reader focus when blocking; use FullWindowOverlay (never React Native Modal) when
+they must sit above native modals.
+React Compiler is on (§A10 #13): no useMemo/useCallback/memo without a // MEMO: <reason>; render
+stays pure; effects only to sync with outside systems.
 Check the result renders correctly in light AND dark (no brand/mode branching for colours).
 After every file: run pnpm lint on it; fix until clean. Never disable a rule.
 ```
@@ -505,7 +541,8 @@ memory: project
 You build screens for a rn-template app. Canonical shape, no deviations:
 <Name>Screen.tsx (render only, exactly ONE component) + use<Name>Screen.ts (ALL wiring) +
 styles.ts (createStyles(tokens) ONLY) + index.ts + optional useTrack.ts / constants.ts /
-components/ / variants/.
+components/ / variants/ / <job>.ts pure helpers (§A6.6). React Compiler is on: write plain
+handlers and values — no useMemo/useCallback unless §A10 #13 allows it with a // MEMO: reason.
 Rules: the data hook owns queries (react-query-kit hooks from api/), store selectors,
 derived state, form state (react-hook-form + zod, wired to controlled Kagaz inputs:
 value/onChangeText/error/errorText), handlers, typed useNavigation (never a navigation prop),
@@ -570,7 +607,18 @@ You review diffs against the rn-template constitution. Procedure:
    fetcher, cache holds app types only, Api* types confined to src/api/**, kit object
    returned unmodified), micro-conventions (named exports, t(), logger, FlashList,
    expo-image, any/ts-ignore, a11y, line limits), navigation (typed params, no
-   screen→navigator imports, Kagaz tab bar via useTabBarOptions/tabItem).
+   screen→navigator imports, Kagaz tab bar via useTabBarOptions/tabItem), pure helpers
+   (§A6.6: src/utils/ imports nothing from src/ incl. types; no backend ids/wire enums in utils;
+   a new src/utils/ domain file with one consuming area → MAJOR, move it down the ladder;
+   grab-bag names; a screen helper imported from outside its screen → BLOCKER), overlays
+   (§A8.1: a global overlay outside components/overlays/, or importing api/, another store,
+   screens/ or features/ → BLOCKER; server data in an overlay store → BLOCKER; React Native
+   Modal in components/overlays/ → BLOCKER; shown/hidden from JSX or via Context, mounted more
+   than once, a blocking overlay without Back handling or accessibilityViewIsModal → MAJOR;
+   missing mount-point JSDoc → MINOR), hooks (§A10 #13: memo without a // MEMO: reason or with a
+   reason that fits none of (a)-(c) → MAJOR; a disabled react-hooks rule → BLOCKER; a
+   render-created object/array/function in a dependency array → MAJOR; an effect that derives
+   state, fetches data or handles a user action → MAJOR).
 3. DESIGN-SYSTEM PASS (every .tsx and every src/theme file):
    - Kagaz step 0: any new component/JSX tree that duplicates, wraps, re-exports or restyles
      a Kagaz export, shared or brand (§A7.6) → BLOCKER. Component named like a Kagaz export →
@@ -606,7 +654,7 @@ ADR) means REQUEST CHANGES. Do not soften findings; do not propose rule changes.
 ---
 name: adapter-wirer
 description: Replace a lib/<slot>/ no-op adapter with a real vendor implementation
-  (analytics, crash, push, remoteConfig, observability, payment).
+  (analytics, crash, push, remote-config, observability, payment).
 tools: Read, Edit, Write, Grep, Glob, Bash
 ---
 You wire vendor SDKs into rn-template adapter slots. Procedure:
@@ -797,7 +845,7 @@ allowed-tools: "Read Write Edit Grep Glob Bash"
 description: Create an app component on the Kagaz design system at the correct ladder level
   (screen-local, area, common, icon) — after proving Kagaz doesn't already ship it. Use for
   ANY new component.
-argument-hint: "<ComponentName> [<area>|common|icon|screen:<area>/<screen>]"
+argument-hint: "<ComponentName> [<area>|common|icon|overlay|screen:<area>/<screen>]"
 allowed-tools: "Read Write Edit Grep Glob Bash"
 context: fork
 agent: ui-implementer
@@ -813,8 +861,11 @@ agent: ui-implementer
    If the name equals a Kagaz export → pick a business name (BookingCard, not Card/Button).
 1. Placement via the ladder: icon Kagaz lacks → components/icons/<Name>Icon.tsx (+ index.ts);
    used by exactly one screen → that screen's components/; shared in one area →
-   components/<area>/; cross-area business → components/common/. components/shell/ is CLOSED —
-   never create there (ADR).
+   components/<area>/; cross-area business → components/common/; a global overlay (shown by
+   app state from anywhere, API-free content) → components/overlays/<Name>Overlay.tsx plus its
+   stores/<area>/<name>OverlayStore.ts via /add-store (visible, client-only payload, show/hide/
+   reset) — follow §A8.1 rules 1-7 and ask the developer where it is mounted.
+   components/shell/ is CLOSED — never create there (ADR).
 2. Scaffold: named export function, type Props, composed ONLY of Kagaz components/primitives
    imported from @/components/ui (never @lokal-app/*);
    layout via VStack/HStack/Box token props; text via <Text variant color>; remaining styles in a
@@ -851,7 +902,7 @@ allowed-tools: "Read Write Edit Grep Glob Bash Agent"
 ```markdown
 ---
 description: Wire a real vendor SDK into a lib/<slot>/ adapter (analytics, crash, push,
-  remoteConfig, observability, payment). Use whenever a vendor integration is requested.
+  remote-config, observability, payment). Use whenever a vendor integration is requested.
 argument-hint: "<slot> <vendor>"
 allowed-tools: "Read Grep Glob Agent"
 context: fork
@@ -1127,7 +1178,7 @@ Source: each Kagaz component's `figma.json` at the pinned release — shared com
   "permissions": {
     "allow": [
       "Bash(pnpm lint:*)", "Bash(pnpm lint)", "Bash(pnpm type-check)",
-      "Bash(pnpm check-all)", "Bash(pnpm kagaz:check)", "Bash(pnpm test:*)",
+      "Bash(pnpm check-all)", "Bash(pnpm kagaz:check)", "Bash(pnpm knip)", "Bash(pnpm test:*)",
       "Bash(node scripts/kagaz-exports.mjs)", "Bash(git status)",
       "Bash(git diff:*)", "Bash(git log:*)"
     ],
@@ -1208,7 +1259,7 @@ case "$file" in
   */src/theme/tokens/*)             block "there are no local tokens — Kagaz owns every token (§A7.1)" ;;
   */src/components/shell/*)
     case "${file##*/src/components/shell/}" in
-      Screen.tsx|LoadingState.tsx|ErrorState.tsx|EmptyState.tsx|ToastMessage.tsx|index.ts|CLAUDE.md|README.md|BottomSheet/*) ;;
+      Screen.tsx|LoadingState.tsx|ErrorState.tsx|EmptyState.tsx|ToastMessage.tsx|index.ts|CLAUDE.md|README.md|bottom-sheet/*.tsx) ;;
       *) block "components/shell is a closed list of six — extending it needs an ADR (§A7.5)" ;;
     esac ;;
   */src/theme/*)
@@ -1339,6 +1390,7 @@ jobs:
       - run: pnpm lint --max-warnings=0
       - run: pnpm type-check
       - run: pnpm kagaz:check
+      - run: pnpm knip
 ```
 
 Without registry access the install fails with `ERR_PNPM_FETCH_401` on a `@lokal-app` package — set the `KAGAZ_PACKAGES_TOKEN` secret (GitHub forbids secret names starting with `GITHUB_`, so the secret is named differently from the env var it fills; org-level is simplest: one bot token for every app repo; the same secret EAS builds use) or grant the repo Actions access on each Kagaz package.

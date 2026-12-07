@@ -10,7 +10,8 @@ Absolute rules. Part B ships them into Claude's context; ESLint and hooks enforc
 |---|---|---|
 | Framework | Expo CNG (Prebuild) + Dev Client + EAS. **Expo SDK ≥ 55, React Native ≥ 0.83, React ≥ 19.2, react-native-svg ≥ 15.15** (Kagaz's floor) | Expo Go workflows, bare RN |
 | Package manager | pnpm (enforced via `.npmrc` + preinstall) | npm, yarn, bun |
-| Language | TypeScript strict | JS files in `src/` |
+| Language | TypeScript strict + `noFallthroughCasesInSwitch` + `noImplicitReturns` (tsconfig) | JS files in `src/` |
+| React Compiler | **On** in every app: `app.config.ts` `experiments.reactCompiler: true` — set explicitly, because the bootstrap uses the `blank-typescript` template and writes its own `app.config.ts`, so Expo's default-template setting never reaches the app. Expo configures Babel for it (SDK 54+), so no extra package. Code follows the Rules of React; its lint rules come from `eslint-config-expo` (§A12) | Compiler off; installing `babel-plugin-react-compiler` or `eslint-plugin-react-compiler` by hand; manual memoization as a habit (§A10 #13) |
 | **Design system** | **Kagaz**: `@lokal-app/kagaz-components` (shared components) + **exactly one** `@lokal-app/kagaz-brand-<brand>` (dostt, eaze, gaming, bhakti — brand values, fonts, and that brand's **brand-only components/icons** under `/components`, `/icons`, `/geometry`), from GitHub Packages (`@lokal-app` scope, `GITHUB_PACKAGES_TOKEN`) | Any other UI kit (Paper, Tamagui, gluestack, NativeBase, …), a hand-rolled design-system layer, a second brand package, importing Kagaz anywhere but the two gateways (`src/components/ui/` for components, `src/theme/` for tokens — §A7.8), restyling/forking Kagaz components in the gateway, building a brand-only component in the app |
 | Design tokens | Kagaz `createTheme(brand, overrides)` built **once** in `src/theme/registry.ts`; read only via `useTokens()` / `useStyles()` from `@/theme` | Local token files, raw hex anywhere, importing `@lokal-app/kagaz-tokens` or a brand package's root entry outside `src/theme/` |
 | Token lint | Default: `design-system/no-raw-style-values` (local, same value table as token-police). **Opt-in:** Kagaz's **token-police** (`@lokal-app/kagaz-token-police`) via `/enable-token-police`, pinned to the same Kagaz release (§A12) | No token-value lint at all; both tiers active at once; once opted in, disabling token-police or pinning it to a different Kagaz release |
@@ -41,6 +42,7 @@ Absolute rules. Part B ships them into Claude's context; ESLint and hooks enforc
 | Keyboard | react-native-keyboard-controller (`KeyboardProvider` in providers, `KeyboardAwareScrollView` inside `shell/Screen`) — Kagaz inputs never move the screen (Kagaz ADR-0005) | `KeyboardAvoidingView`, hand-rolled keyboard offsets |
 | Bottom sheets | @gorhom/bottom-sheet (only via `shell/BottomSheet`) | Modal-based hand-rolled sheets |
 | Toast | react-native-flash-message (only via `lib/toast`; rendered by `shell/ToastMessage` with Kagaz `FloatingSnackbar`) | Other toast/snackbar libraries |
+| Overlays | Screen-local: the screen's components + data hook. Route: a screen with a native-stack `presentation`. Global: `components/overlays/` + its overlay store (§A8.1) | React Native `Modal` for a global overlay |
 | Testing | **None for now (locked decision).** Adding any test framework requires an ADR. | — |
 
 **Versions** are pinned by the template's `package.json` lockfile; upgrades are batch PRs, never drive-by bumps inside feature work. **Kagaz packages are pinned to an exact version** (no `^`): `@lokal-app/kagaz-components` and `@lokal-app/kagaz-tokens` are released together and must always be at the same version; the brand package is versioned on its own (pin the version whose `peerDependencies` accept the installed components/tokens); if the app has opted into token-police, `@lokal-app/kagaz-token-police` is pinned to the same Kagaz release as components (`pnpm kagaz:check` enforces these). Upgrading Kagaz is its own PR via `/kagaz-upgrade` (§B6).
@@ -48,7 +50,10 @@ Absolute rules. Part B ships them into Claude's context; ESLint and hooks enforc
 ## A1. Decision tree — where new code goes
 
 ```
-Pure helper (no React, no side effects)?              → src/utils/
+Pure helper (no React, no side effects)?              → nearest legal home by consumer (§A6.6 ladder):
+                                                        one screen → that screen folder; one store →
+                                                        stores/<area>/utils/; one feature → its utils.ts;
+                                                        domain-neutral or ≥2 areas → src/utils/
 Cross-cutting infrastructure / integration?           → src/lib/
 Isolated feature (passes 4-of-4 admission test)?      → src/features/<name>/
 Otherwise (the common case)                           → spine:
@@ -62,6 +67,9 @@ A UI building block?  →  FIRST check Kagaz (§A7.4 ladder step 0): the shared 
                          import it — never re-create, wrap or re-export it. components/shell/ is CLOSED.
                          A component unique to the brand that Kagaz lacks → Kagaz gap (§A7.7): it belongs
                          in the brand package, never in this app.
+UI drawn above screens?  →  overlay rules (§A8.1) by scope: one screen → that screen's components/;
+                         a place in navigation → a route (a screen with a modal presentation);
+                         app-wide, shown by app state → components/overlays/ + its overlay store.
 ```
 
 **4-of-4 admission test for `features/`** (ALL must hold, else it's spine):
@@ -86,6 +94,8 @@ src/
 │   ├── shell/                  app-shell primitives Kagaz deliberately leaves to the app —
 │   │                           CLOSED list of 6, composed from Kagaz only (§A7.5)
 │   ├── icons/                  app-specific icons (Kagaz IconProps contract, from Figma) + index.ts
+│   ├── overlays/               global overlays — the ONLY components that read a store (their
+│   │                           own overlay store), call navigationRef and lib/analytics (§A8.1)
 │   ├── common/                 cross-area BUSINESS components (used in ≥2 areas, not atomic)
 │   └── <area>/                 area-shared components (used by ≥2 screens of one area)
 ├── screens/
@@ -99,7 +109,7 @@ src/
 ├── theme/                      the app's Kagaz binding: brand, skins, registry, useStyles (§A7.2)
 ├── lib/                        INFRASTRUCTURE ONLY — no business code (§A6.5)
 ├── features/                   isolated features passing 4-of-4 (§A6.4)
-├── utils/                      pure helpers — no React, no side effects
+├── utils/                      pure helpers — domain-neutral or shared by ≥2 areas (§A6.6)
 └── translations/               i18n JSON resources (en.json, hi.json, …)
 ```
 
@@ -110,8 +120,9 @@ src/
 ```
 theme/  ──────────────►  @lokal-app/kagaz-tokens, @lokal-app/kagaz-brand-<brand>, @lokal-app/kagaz-components
                          (theme/ is the ONLY place the tokens + brand packages may be imported); nothing from src/
-utils/  ──────────────►  imports nothing from src/ except types
-lib/    ──────────────►  may import utils/ types only; NEVER spine, features, theme, Kagaz
+utils/  ──────────────►  other utils/ files only: nothing else from src/, not even types (a util
+                         takes structural parameter types, §A6.6); pure npm libraries (zod, dayjs) allowed
+lib/    ──────────────►  utils/ (pure helpers + types); NEVER spine, features, theme, Kagaz
 components/ui/ ───────►  @lokal-app/kagaz-components(/primitives,/navigation) + the brand's
                          /components /icons /geometry (+ theme/ for adapters) ONLY — THE component gateway
 components/shell/ ────►  theme/ + utils/ + components/ui + the one locked-stack lib
@@ -120,12 +131,17 @@ components/shell/ ────►  theme/ + utils/ + components/ui + the one loc
 components/icons/ ────►  react-native-svg + components/ui (IconProps type) ONLY
 components/common|<area>/ ► ui/, shell/, icons/, theme/, utils/, hooks/
                          (NOT api/, NOT stores/, NOT screens/, NEVER a Kagaz package directly)
+components/overlays/ ─►  everything components/common may import + exactly three more: its own
+                         use<Name>OverlayStore (the store area's barrel, that name only),
+                         navigation/navigationRef, lib/analytics (§A8.1)
+                         (NOT api/, NOT any other store, NOT screens/, NOT features/)
 hooks/  ──────────────►  lib/, utils/, theme/ ONLY (NEVER api/, stores/, screens/, components/, Kagaz)
 stores/ ──────────────►  lib/, utils/ (NEVER screens/, components/, api/, theme/, Kagaz)
 api/    ──────────────►  lib/api-client, lib/, utils/ (NEVER components/, screens/, stores/, Kagaz)
 screens/ ─────────────►  everything above (Kagaz only via components/ui) + features/<x> via barrel only
 navigation/ ──────────►  screens/, features/ barrels, stores/ (auth + settings state), theme/,
-                         components/ui (useTabBarOptions, tabItem, icons)
+                         components/ui (useTabBarOptions, tabItem, icons), components/overlays
+                         (to mount a global overlay, §A8.1)
 features/<x>/ ────────►  ui/, shell/, icons/, theme/, lib/, utils/, hooks/ — NEVER a Kagaz package
                          directly, NEVER another feature, NEVER spine stores/screens
 providers/ ───────────►  anything (it is the composition root; mounts ThemeProvider from theme/)
@@ -138,7 +154,7 @@ providers/ ───────────►  anything (it is the composition
 - `@lokal-app/kagaz-components/navigation` → `src/components/ui/navigation.ts` (`useTabBarOptions`, `tabItem`) and `src/theme/navigationTheme.ts` (`adaptNavigationTheme`) only.
 - **Everyone else imports Kagaz components from `@/components/ui`** (screens, components/*, shell, icons, features, navigation) **and theme from `@/theme`** (`useTokens`, `useTheme`, `useStyles`, `Tokens`, and `ThemeProvider` — the latter only in `providers/index.tsx`); `createTheme`/`defineThemeOverrides` only in `theme/`.
 
-Enforced by `import/no-restricted-paths` + `no-restricted-imports` + `design-system/no-foreign-tokens` (§A12). Components never fetch and never read stores directly — data enters components through props; screens (via their data hooks) are the only place server state, client state, and navigation meet.
+Enforced by `import/no-restricted-paths` + `no-restricted-imports` (§A12). Components never fetch and never read stores directly (sole exception: a global overlay in `components/overlays/` reads its own overlay store, §A8.1) — data enters components through props; screens (via their data hooks) are the only place server state, client state, and navigation meet.
 
 ## A4. Naming & casing (complete table)
 
@@ -149,6 +165,9 @@ Enforced by `import/no-restricted-paths` + `no-restricted-imports` + `design-sys
 | Screen files | PascalCase + `Screen` suffix | `LoginScreen.tsx` |
 | Screen data hooks | `use<Name>Screen.ts` (one per screen folder) | `useBillingAddressScreen.ts` |
 | Screen analytics hooks | `useTrack.ts` (fixed name, optional) | — |
+| Global overlays (§A8.1) | PascalCase + `Overlay` suffix, in `components/overlays/` | `<Name>Overlay.tsx` |
+| Overlay stores (§A8.1) | camelCase + `OverlayStore` suffix | `<name>OverlayStore.ts` → exports `use<Name>OverlayStore` |
+| Pure helper modules (§A6.6) | camelCase, named after the job or topic — never a grab-bag | `duration.ts`, `sortByDistance.ts` — never `helpers.ts`, `misc.ts`, `common.ts` |
 | Hooks | camelCase `use` prefix | `useAppState.ts` |
 | Stores | camelCase + `Store` suffix | `authStore.ts` → exports `useAuthStore` |
 | API hooks | `use<Verb><Noun>.ts` (verbs: Get, List, Create, Update, Delete — List covers paginated) | `useListBookings.ts` |
@@ -165,7 +184,7 @@ Enforced by `import/no-restricted-paths` + `no-restricted-imports` + `design-sys
 | Translation keys | `<area>.<screen-or-component>.<key>` | `auth.login.submitCta` |
 | Analytics events | `snake_case`, `<area>_<object>_<action>` | `booking_card_clicked` |
 | Zustand store names | `use<Name>Store` | `useRegistrationStore` |
-| Top-level functions | Function declarations (`function x()`), not arrow consts | |
+| Top-level functions | Function declarations (`function x()`), not arrow consts — except the module-scoped `createStyles` factory, an arrow const by design (§A7.3). A convention, not linted | |
 
 No `.ts`/`.tsx` files at the root of any layer folder except `src/hooks/` (§A1) and `src/App.tsx`.
 
@@ -202,6 +221,8 @@ screens/billing/billing-address/
 ├── useTrack.ts                  OPTIONAL — the screen's analytics (see rules below)
 ├── styles.ts                    the screen's styles: exports createStyles(tokens) ONLY
 ├── constants.ts                 OPTIONAL — screen-local config (snap points, sizes, …)
+├── <job>.ts                     OPTIONAL — pure helpers used by THIS screen only (§A6.6),
+│                                e.g. sortByDistance.ts; ≥3 of them → a utils/ subfolder
 ├── components/                  OPTIONAL — components used by THIS screen only
 │   └── StateSheetContent.tsx    (each with its own in-file createStyles tail)
 ├── variants/                    OPTIONAL — A/B experiment variants (see rules below)
@@ -214,9 +235,10 @@ screens/billing/billing-address/
 - `<Name>Screen.tsx` contains **exactly one component** (the screen) and **zero** data logic: no `useQuery`/`useMutation`, no store access, no axios, no navigation calls, no analytics calls. It consumes `use<Name>Screen()` and renders. Any other JSX component → `components/`. ≤ 250 lines (the `.tsx` limit).
 - `use<Name>Screen.ts` is the **only** place server state, client state, navigation, and tracking meet for the screen. Navigation via typed `useNavigation` inside the hook — screens never take a `navigation` prop. It returns a single object; for data screens it must expose `status: 'loading' | 'error' | 'empty' | 'ready'` plus `retry()` — and the screen renders ONE wrapper (`<Screen>` from `components/shell`) and branches only the body on **all four** states using `LoadingState` / `ErrorState` / `EmptyState` from `components/shell`. Never duplicate the layout tree per state.
 - **The screen's UI is Kagaz:** inputs, buttons, chips, toggles, avatars, snackbars, etc. are imported from `@/components/ui` (the Kagaz gateway, §A7.8) and configured by props. Text is Kagaz `<Text variant color>`. Token-valued layout uses `VStack`/`HStack`/`Box` props; everything else is `createStyles(tokens)` in `styles.ts` (§A7.3).
+- **Pure helper modules (`<job>.ts`)** follow §A6.6: no React, no hooks, no stores, no navigation, no I/O. Unlike `src/utils/`, they **may** import app types from `@/api/<resource>/types`, this screen's `constants.ts`, `@/utils/*` and the `Tokens` **type** from `@/theme`. Only this screen's data hook (or a sibling helper) imports them; they are never re-exported from `index.ts` and never imported by another screen. A second consumer moves them (§A6.6 promotion).
 - **`styles.ts`** exports `createStyles(tokens)` and **nothing else** — constants belong in `constants.ts`, never in `styles.ts`. Consumed via `const styles = useStyles(createStyles)` in the screen. (Components keep the in-file tail per §A7.3 — the split is by file type, fully deterministic.)
 - **`useTrack.ts`** (when the screen has ≥ 2 analytics events; below that, call `lib/analytics` from the data hook directly): a thin wrapper over `lib/analytics` — defines the screen's base payload once, exposes `track<Event>()` functions, holds no state and no business logic, and is called **only from the data hook / its handlers**, never from JSX.
-- **`variants/` (A/B experiments):** variants are presentation-only components sharing **one** data hook, **one** route, **one** `useTrack` (variant name passed as an event property). `<Name>Screen.tsx` becomes the switcher: reads the experiment flag (exposed by the data hook from `lib/remoteConfig`) and renders the active variant. Killing the loser = delete one file + one switch line — no navigator surgery. Sibling `-v2` screen folders are forbidden.
+- **`variants/` (A/B experiments):** variants are presentation-only components sharing **one** data hook, **one** route, **one** `useTrack` (variant name passed as an event property). `<Name>Screen.tsx` becomes the switcher: reads the experiment flag (exposed by the data hook from `lib/remote-config`) and renders the active variant. Killing the loser = delete one file + one switch line — no navigator surgery. Sibling `-v2` screen folders are forbidden.
 - **Component placement ladder (robotic, §A7.4):** Kagaz ships it → import Kagaz; used by 1 screen → `screens/<area>/<screen>/components/`; used by ≥2 screens in one area → `components/<area>/`; used across areas and carries business meaning → `components/common/`; an app shell primitive Kagaz doesn't ship → `components/shell/` (closed list, ADR to extend). Promotion is a move in the same PR that creates the second consumer — never a copy.
 - **No `screens/index.ts`, ever** (§A5): a root barrel would execute every screen module at startup — measurable TTI cost on low-end devices. Navigators import each screen's folder barrel directly (`@/screens/billing/billing-address`).
 
@@ -465,6 +487,8 @@ With these bound: returning to the foreground refetches **stale** queries only (
 ```
 stores/auth/
 ├── authStore.ts              one store per concern; multiple stores per area allowed
+├── utils/                    OPTIONAL — pure helpers for THIS area's stores only (§A6.6); never
+│                             created speculatively; imports only src/utils/ and sibling files
 └── index.ts                  barrel
 ```
 
@@ -488,13 +512,14 @@ features/kyc/
 ├── hooks/                    (if any)
 ├── navigator.tsx             the feature's terminal navigator
 ├── types.ts
-├── utils.ts                  (if any)
+├── utils.ts                  (if any) — pure helpers for this feature only (§A6.6 rules);
+│                             ≥3 topics → utils/ folder, one file per topic
 └── index.ts                  PUBLIC API — the only legal import surface
 ```
 
 ### A6.5 `lib/<slot>/` — adapter slots & concrete infra
 
-Slots (`analytics/`, `crash/`, `push/`, `remoteConfig/`, `observability/`, `payment/`) each ship exactly three files: `index.ts` (public API re-exporting `./adapter`), `types.ts` (the adapter contract interface), `adapter.ts` (a **no-op implementation** satisfying the contract, with a README pointing to the recommended vendor and wiring steps). Swapping vendors = replacing one file. Concrete infra: `api-client/`, `logger/`, `storage/`, `toast/` (`showToast()` over react-native-flash-message's imperative `showMessage` — called from data hooks; `lib/toast` renders NOTHING and imports nothing from `components/`/`theme/` — the `<FlashMessage MessageComponent={ToastMessage} />` host is mounted in `providers/index.tsx`, the composition root), `i18n/`, `permissions/`, `env.ts` (@env shim). **No business semantics anywhere in `lib/` — ever.**
+Slots (`analytics/`, `crash/`, `push/`, `remote-config/`, `observability/`, `payment/`) each ship exactly three files: `index.ts` (public API re-exporting `./adapter`), `types.ts` (the adapter contract interface), `adapter.ts` (a **no-op implementation** satisfying the contract, with a README pointing to the recommended vendor and wiring steps). Swapping vendors = replacing one file. Concrete infra: `api-client/`, `logger/`, `storage/`, `toast/` (`showToast()` over react-native-flash-message's imperative `showMessage` — called from data hooks; `lib/toast` renders NOTHING and imports nothing from `components/`/`theme/` — the `<FlashMessage MessageComponent={ToastMessage} />` host is mounted in `providers/index.tsx`, the composition root), `i18n/`, `permissions/`, `env.ts` (@env shim). **No business semantics anywhere in `lib/` — ever.**
 
 **`lib/storage/` (locked shape — the layered persistence pattern):**
 
@@ -508,6 +533,33 @@ lib/storage/
 ```
 
 **Decision rule (robotic):** long-lived credential or cryptographic secret (refresh token, PIN, encryption key) → `secureStorage`. Everything else → `storage` (MMKV). Tokens: **refresh → secureStorage, access → MMKV** (short-lived; the axios interceptor reads it synchronously). New SecureStore keys go in the `secure.ts` enum — ad-hoc string keys are forbidden. Upgrade path if PII must persist encrypted at rest: the encrypted-MMKV `keyManager` pattern in this folder's README, gated by an ADR.
+
+### A6.6 Pure helpers — `src/utils/` and the helper ladder (locked)
+
+A **pure helper** has no React, no hooks, no stores, no navigation, no I/O, no side effects, and reads no clock or randomness. It is deterministic input → output: time-dependent logic takes `now` as a parameter. It can be tested with plain fixtures, no rendering.
+
+**Placement ladder (robotic): the nearest home that covers every consumer**
+
+```
+1. Used by one screen's data hook        → screens/<area>/<screen>/<job>.ts            (§A6.1)
+2. Used by one store area                → stores/<area>/utils/<job>.ts                (§A6.3)
+3. Used inside one feature               → features/<x>/utils.ts (or utils/<topic>.ts) (§A6.4)
+4. Maps wire ↔ app (backend ids, enum    → api/<resource>/transformer.ts — NEVER a util:
+   codes, request-param shaping)            the app sees app values (`status: 'active'`),
+                                            never backend codes (`status: 2`)
+5. Domain-neutral (format, time, phone,  → src/utils/<topic>.ts
+   JSON, maths) OR used by ≥2 areas
+```
+
+Promotion is a **move** in the PR that creates the new consumer, never a copy. A rung-1 helper that reads `api/` types is promoted by replacing those imports with structural parameter types (rule 1 below). TypeScript checks structurally, so callers keep passing the app objects unchanged.
+
+**`src/utils/` rules:**
+1. **Imports:** other `utils/` files and pure npm libraries (`zod`, `dayjs`) only. Nothing else from `src/`, **including types** (ESLint zone, §A12). A util that needs an app shape takes a **structural parameter type** — `(item: { price: number; discount: number })`, not `(item: CartItem)`.
+2. **No wire knowledge:** no backend ids, status codes or enum values. They belong in the owning `transformer.ts`, which maps them to app values (rung 4).
+3. **Not a home for:** env-dependent values (→ `lib/env`), translated strings (→ `translations/`), token values (→ `@/theme`), hooks (→ `src/hooks/`), vendor calls (→ `lib/`), screen constants (→ the screen's `constants.ts`). App-wide **pure constants** are allowed (analytics event names, public URLs).
+4. **Structure:** one topic per camelCase file, named exports, function declarations. **Flat** until one topic has ≥3 files, then a kebab-case subfolder for that topic. **No `index.ts`** anywhere under `utils/` (§A5). No grab-bag files (`helpers.ts`, `common.ts`, `misc.ts`).
+5. **Admission:** a file in `src/utils/` is domain-neutral or has consumers in ≥2 areas. A domain helper with one consuming area goes down the ladder. `architecture-guard` checks the consumer count when a util is added; `pr-reviewer` flags a `src/utils/` file whose consumers have shrunk to one area (MINOR: move it down).
+6. **Doc comment:** every export has a one-line JSDoc stating its contract (units, edge cases).
 
 ## A7. Design system — Kagaz (locked: the binding, the vocabulary, the one styling pattern)
 
@@ -582,7 +634,7 @@ src/theme/
 1. **Exactly one brand per app.** `brand.ts` is the only file importing the root entry `@lokal-app/kagaz-brand-<brand>` (its `/components`, `/icons` and `/geometry` subpaths are re-exported by `components/ui/brand.ts`, §A7.8), and `app.config.ts` lists the same package as a plugin. `pnpm kagaz:check` fails if they disagree or if a second brand package is installed.
 2. **`createTheme` runs only in `registry.ts`, at module scope** — never inside a component (it validates the brand and throws loudly on a bad override; that must happen at import time).
 3. **Override levels, in order of preference** (Kagaz Theming guide): `brand` (a brand value — every derived token follows in both modes) → `tokens.{light,dark}` (one semantic token, per mode) → `components` (component tokens: `card`, `button`, `iconButton`, `chip`, `languageSelector`, `coinChip`, `tag`, `snackbar`, `bottomNav` — applied over the brand's own `components(tokens)`; `createTheme` rejects unknown paths **and wrong value types**, naming the path). Overrides are the **only** place raw hex may appear in `src/`, each value must come from the app's Figma with design sign-off cited in a comment, and an override needed by more than one app is a Kagaz change, not an override (§A7.7).
-4. **Skins** (`skins/<name>.ts`) = a named override set layered on the app overrides. Adding a skin touches exactly two files (`skins/<name>.ts` + one `registry.ts` line) and **zero** components. Active skin = `stores/settings` `themeName` (may be driven by `lib/remoteConfig` — remotely launched/killed skins). Unknown names fall back to `DEFAULT_THEME`.
+4. **Skins** (`skins/<name>.ts`) = a named override set layered on the app overrides. Adding a skin touches exactly two files (`skins/<name>.ts` + one `registry.ts` line) and **zero** components. Active skin = `stores/settings` `themeName` (may be driven by `lib/remote-config` — remotely launched/killed skins). Unknown names fall back to `DEFAULT_THEME`.
 5. **Mode:** `stores/settings` `colorScheme: 'brand' | 'system' | 'light' | 'dark'` (default `'brand'` = the brand's `defaultMode`, decided by design). `providers/index.tsx` maps it onto Kagaz `ThemeProvider`: `'system'` → `followSystem`, `'light'|'dark'` → `mode`, `'brand'` → neither. `app.config.ts` sets `userInterfaceStyle: 'automatic'`. The `'system'` option works on Android only once the developer has installed `expo-system-ui` (§A0) — add it when the app first offers "follow system".
 6. **Navigation chrome follows the theme:** `navigationTheme.ts` is the only use of `adaptNavigationTheme`; `RootNavigator` picks `navigationThemes[themeName][mode]` (§A8).
 7. `theme/` imports **nothing** from `src/` and is the only folder allowed to import `@lokal-app/kagaz-tokens` / the brand package's root entry.
@@ -610,6 +662,7 @@ export function useStyles<S, P extends StyleParams>(
 ): S {
   const tokens = useTokens();
   const stableParams = useShallowStable(params);
+  // MEMO: (c) useStyles promises a stable styles object; kept explicit so the contract holds even if the compiler skips a caller
   return useMemo(() => factory(tokens, stableParams), [factory, tokens, stableParams]);
 }
 
@@ -698,6 +751,8 @@ const createStyles = (tokens: Tokens) =>
 3. Used by exactly one screen             → screens/<area>/<screen>/components/
 4. Used by ≥2 screens of one area         → components/<area>/
 5. Cross-area, carries business meaning   → components/common/
+6. A global overlay (shown by app state   → components/overlays/<Name>Overlay.tsx (§A8.1)
+   from anywhere in the app)
 ```
 
 Every component on rungs 3–5 is a **composition of Kagaz** (components + primitives + `createStyles(tokens)`) carrying business meaning — a `BookingCard`, an `OrderSummary`. A component that is "a Kagaz component with different defaults/colours/padding" is forbidden: that is a wrapper (use the Kagaz component with props) or a gap (§A7.7). Component names must never equal a Kagaz export, shared or brand (`design-system/no-shadowed-kagaz-components`). **Brand-only vs app-specific:** a component that the brand's design-system Figma file defines (e.g. Gaming's `PlayCard`, `Pipe`, `ProgressBar`) belongs to `@lokal-app/kagaz-brand-<brand>/components` so every app of that brand shares one implementation; a component that only *this app's* screens define, carrying this app's business meaning, belongs on rungs 3–5. When unsure, it is the brand's — ask on the Kagaz issue. Promotion between rungs 3–5 is a move in the same PR that creates the second consumer — never a copy.
@@ -719,9 +774,11 @@ components/shell/
 │                     (variant="outlined") calling onRetry. Props: title, message, retryLabel, onRetry
 ├── EmptyState.tsx    the 'empty' branch: optional icon (IconSlot, iconSize.2xLarge, icon.neutral.strong),
 │                     title, message, optional action (label + onPress → Kagaz Button)
-├── BottomSheet/      @gorhom/bottom-sheet wrapper: background surface.page.default, top radius
-│   ├── BottomSheet.tsx  cornerRadius.xLarge, handle surface.neutral.strong, backdrop
-│   └── index.ts?        surface.overlay.scrim, fixed snap API (snapPoints from the caller's constants.ts)
+├── bottom-sheet/     @gorhom/bottom-sheet wrapper (a folder, so its private pieces can grow here)
+│   └── BottomSheet.tsx  background surface.page.default, top radius cornerRadius.xLarge, handle
+│                        surface.neutral.strong, backdrop surface.overlay.scrim, fixed snap API
+│                        (snapPoints from the caller's constants.ts). No index.ts here — exported
+│                        through components/shell/index.ts (the only shell barrel, §A5)
 ├── ToastMessage.tsx  the react-native-flash-message renderer: maps the message type
 │                     (info|success|warning|danger→error) onto Kagaz FloatingSnackbar
 │                     (optional `action={{ label, onPress }}` from the toast options)
@@ -889,6 +946,39 @@ src/navigation/
 - **Native-stack headers** take colours and fonts from the adapted navigation theme. Any header beyond the native one is a screen-level composition of Kagaz components (`IconButton` + `Text`) — not a custom navigator header component library.
 - **Status bar:** owned by `shell/Screen` (style from `useTheme().mode`), never set per screen by hand.
 
+### A8.1 Overlays — UI drawn above screens (locked)
+
+An overlay is UI drawn above the current screen. Its **scope** — how much of the app it must cover — decides its kind. Kagaz step 0 applies first (`Tooltip`, `SystemSnackbar`, any Kagaz overlay component in §A7.6).
+
+| Scope | Kind | Code lives in | State lives in |
+|---|---|---|---|
+| One screen | **Screen-local overlay** (sheet, menu, picker, confirm) | that screen's `components/` (or shell `BottomSheet`) | the screen's data hook |
+| A place in navigation (it has a result, a back action or a deep link) | **Route overlay** | a screen (§A6.1) registered in a modal `Stack.Group` with native-stack `presentation`: `'transparentModal'` (dialog over content), `'modal'` or `'formSheet'` (sheet / page) | the screen's data hook |
+| App-wide, shown by app state from anywhere | **Global overlay** | `components/overlays/<Name>Overlay.tsx` | `stores/<area>/<name>OverlayStore.ts` |
+
+Screen-local and route overlays follow the existing screen and component rules — nothing extra. Global overlays follow the rules below.
+
+**Global overlays — the one fenced exception to "components are presentational":**
+
+```
+components/overlays/
+└── <Name>Overlay.tsx        one component + in-file createStyles tail; returns null while hidden.
+                             When it grows: components/overlays/<name>/ with <Name>Overlay.tsx,
+                             use<Name>Overlay.ts (its wiring hook) and components/ (private pieces)
+stores/<area>/
+└── <name>OverlayStore.ts    visible + client-only payload (ids, flags, variant) +
+                             show(payload) / hide() / reset()
+```
+
+1. **Imports.** Everything `components/common` may import, plus exactly three more: its own `use<Name>OverlayStore` (from the store area's barrel), `navigationRef` (`navigation/navigationRef`) and `lib/analytics`. Never `api/`, any other store, `screens/`, `features/`, or `useNavigation`. ESLint enforces this (§A12).
+2. **Client state only.** The overlay store holds no server data (§A6.3 #5). An overlay whose content must come from the API is a route overlay instead — a screen can fetch.
+3. **Opening and closing.** Callers call the store's `show()` / `hide()` from data hooks, or `getState()` outside React (push handlers, adapter callbacks). Never from JSX, never through Context or event emitters. The overlay closes itself through its own store.
+4. **Mounted exactly once.** The developer chooses where: the place whose lifetime and coverage match what the overlay must cover. The constitution does not fix the mount point. The overlay's top JSDoc states where it is mounted and why.
+5. **Session scope.** An overlay that may exist only while signed in has a session-scoped store, reset by `authStore.signOut()` with the other session-scoped stores.
+6. **Layering.** Z-order between overlays is mount order; `zIndex` / `elevation` only inside the overlay's own tree. An overlay that must appear above native-presented screens (iOS `modal` / `formSheet`) renders its visible tree inside `FullWindowOverlay` from react-native-screens (a plain view on Android). React Native `Modal` is not used for global overlays: it does not stack with native modals, and iOS shows only one at a time.
+7. **Behaviour.** A blocking overlay handles hardware Back (dismiss or consume, via a `hooks/` hook), sets `accessibilityViewIsModal` on its root and moves screen-reader focus to its title when shown. A non-blocking overlay leaves Back and focus alone. A full-screen overlay wraps its content in shell `<Screen>`; a partial one respects safe-area insets. Scrims use `tokens.color.surface.overlay.scrim`. It fires its own `<area>_<object>_viewed` event once per showing. Styling per §A7.3, every string via `t()`.
+8. **Scaffolding.** `/create-component <Name>Overlay overlay` creates the component and, through `/add-store`, its overlay store.
+
 ## A9. State management summary
 
 | Kind | Where | How |
@@ -900,6 +990,7 @@ src/navigation/
 | Form state | inside the screen | react-hook-form + zodResolver (Kagaz inputs are controlled: `value`/`onChangeText`/`error`/`errorText` wired from the form); multi-step → area store |
 | Theme prefs (`themeName` skin, `colorScheme` brand·system·light·dark) + locale | `stores/settings/` | persisted Zustand; `themeName` may be remote-config driven; consumed only by `providers/` and `navigation/` |
 | Design tokens | Kagaz `ThemeProvider` context | read via `useTokens()`/`useStyles()` — never copied into a store, never cached in state |
+| Overlay visibility (§A8.1) | screen-local and route overlays: the screen's data hook · global overlays: `stores/<area>/<name>OverlayStore.ts` | shown/hidden through store actions called from data hooks or `getState()` — never Context, never from JSX |
 
 Forbidden: Redux/Recoil/Jotai/MobX, raw Context for shared state, server data in Zustand, stores in `lib/`, stores at `stores/` root, tokens or theme objects in stores.
 
@@ -917,6 +1008,11 @@ Forbidden: Redux/Recoil/Jotai/MobX, raw Context for shared state, server data in
 10. **Side effects** in screens live in the data hook, never in the component body.
 11. **Comments** state non-obvious constraints only — no narration, no change-log comments. Exception (required): Figma citations on overrides, content-dimension constants and `KAGAZ-GAP` markers.
 12. **Imports from Kagaz** use the package entry points only (`@lokal-app/kagaz-components`, `/primitives`, `/navigation`; the brand's `/components`, `/icons`, `/geometry`) — never `…/src/…` or `…/lib/…` deep paths, never Kagaz internals (`PressableSurface`, `shadowFor`, `blendOver`).
+13. **React Compiler, memoization, dependencies, effects.** The compiler memoizes components, hooks, values and callbacks automatically, so:
+    - **No manual `useMemo`, `useCallback`, `memo` / `React.memo` by default.** One is allowed only with a `// MEMO: <reason>` comment on the line above it, for one of three reasons: (a) the compiler reports it skipped this component or hook and the fix is not possible now; (b) a measured performance problem (profile linked in the PR); (c) an API contract that requires a stable identity (e.g. React Navigation's `useFocusEffect` callback, or a shared hook that promises a stable result, like `useStyles`). Enforced by `design-system/memo-requires-reason` (§A12).
+    - **Rules of React:** render is pure — no mutating props, state or module variables during render, no reading `ref.current` during render, hooks only at the top level. The compiler's lint diagnostics are errors.
+    - **Dependency arrays** (effects, and any allowed memo): never disable `react-hooks/exhaustive-deps` or any `react-hooks/*` rule. List exactly what the callback uses. Read the specific field and depend on it (`user.id`, `query.data`), not on a whole object. Never depend on an object, array or function created during render — move it inside the effect or to module scope. Stable references (`navigation` from `useNavigation()`, state setters, refs, store actions picked with a selector, react-query-kit hooks) are correct to list and cost nothing.
+    - **Effects only to sync with something outside React** (subscriptions, SDK listeners, timers, native APIs). A value computable from props/state is computed during render; a response to a user action goes in its handler; data loading goes through react-query-kit, never an effect; state that must reset when an id changes resets with a `key`, not an effect.
 
 ## A11. Forbidden patterns (consolidated quick list)
 
@@ -938,33 +1034,41 @@ Forbidden: Redux/Recoil/Jotai/MobX, raw Context for shared state, server data in
 - axios imports outside `lib/api-client`
 - Per-hook/per-screen 401 handling or token refresh; reading/writing tokens outside `lib/api-client` (use `saveTokens`/`clearTokens`); sign-out without `queryClient.clear()`
 - Business code in `lib/`; React or side effects in `utils/`
+- In `src/utils/`: any import from elsewhere in `src/` (types included); backend ids / wire enum values (→ `transformer.ts`); a domain helper with consumers in only one area (→ down the §A6.6 ladder); grab-bag files (`helpers.ts`, `common.ts`, `misc.ts`); an `index.ts`; reading the clock or randomness inside a helper
+- A global overlay outside `components/overlays/`; an overlay importing `api/`, another store, `screens/` or `features/`; server data in an overlay store; showing or hiding an overlay from JSX or through Context; React Native `Modal` for a global overlay; a global overlay mounted more than once
 - Layer-root / cascading / partial barrels; deep imports into `features/<x>/`
 - Cross-feature imports (`features/a` → `features/b`)
 - Default exports; `console.*`; `any`; `@ts-ignore`; hardcoded user-facing strings
+- React Compiler turned off; `useMemo` / `useCallback` / `memo` without a `// MEMO: <reason>` comment; disabling any `react-hooks/*` rule; an object, array or function created during render used as a dependency; an effect that derives state, fetches data or handles a user action
 - `FlatList` for data lists; RN `Image`; AsyncStorage
 - Long-lived credentials in MMKV (refresh tokens → `secureStorage`); app state in SecureStore (≤2KB vault, not a database); ad-hoc SecureStore string keys (use the `secure.ts` enum)
 - `t()` inside `components/shell/`; `showToast` called from JSX (data hooks only)
-- Data fetching or store access inside `components/**`; navigation calls inside `<Screen>Screen.tsx`
+- Data fetching or store access inside `components/**` (sole exception: a global overlay's own overlay store, §A8.1); navigation calls inside `<Screen>Screen.tsx`
 - Nested provider wrappers outside `providers/index.tsx`
 - Untyped route params / `as never` navigation casts
 - New top-level `src/` folders, new shell primitives, new third-party UI/styling/icon libraries, or any rule bypass without an ADR
 
 ## A12. ESLint as architecture enforcement (full inventory)
 
-Base: flat config, `eslint-config-expo`, React Compiler plugin, Prettier integration, `simple-import-sort/{imports,exports}`, `import/no-cycle` (maxDepth ∞), `max-lines-per-function: 200` (skipBlankLines, skipComments), `max-lines: 250` on `src/**/*.tsx`.
+Base: flat config, `eslint-config-expo` (SDK 55+ ships the React Compiler and Rules-of-Hooks rules — every `react-hooks/*` rule it enables is raised to `error`, `exhaustive-deps` included; no separate hooks/compiler plugin is installed), Prettier integration, `simple-import-sort/{imports,exports}`, `import/no-cycle` (maxDepth ∞), `max-lines-per-function: 200` (skipBlankLines, skipComments), `max-lines: 250` on `src/**/*.tsx`.
 
-**Stock rules in service of the constitution:** `import/no-default-export` (with config-file overrides) • `no-console` • `@typescript-eslint/no-explicit-any` • `@typescript-eslint/ban-ts-comment` (allow `ts-expect-error` with description) • `@typescript-eslint/no-non-null-assertion` • `react-native/no-inline-styles: error` (global) • `i18next/no-literal-string` (JSX scope, **including attribute values** of Kagaz text props) • `no-restricted-imports`:
+**Stock rules in service of the constitution:** `import/no-default-export` (with config-file overrides) • `no-console` • `@typescript-eslint/no-explicit-any` • `@typescript-eslint/ban-ts-comment` (allow `ts-expect-error` with description) • `@typescript-eslint/no-non-null-assertion` • **bug catchers (all `error`):** `react/jsx-no-leaked-render` (`validStrategies: ['ternary', 'coerce']`, auto-fixable — `{count && <X/>}` with `count = 0` renders a bare `0`, which crashes React Native) • `@typescript-eslint/no-floating-promises` (`ignoreVoid: true` — `void promise()` is the accepted opt-out) • `@typescript-eslint/no-misused-promises` (`checksVoidReturn: { attributes: false }`, so `onPress={async () => …}` stays allowed) • `@typescript-eslint/switch-exhaustiveness-check` (`considerDefaultExhaustiveForUnions: true`) • `react/no-unstable-nested-components` (`allowAsProps: true`, so React Navigation `options={{ headerRight: () => … }}` stays allowed) • `@typescript-eslint/no-unused-vars` (`argsIgnorePattern` / `varsIgnorePattern`: `^_`) — the two promise rules and the switch check use type-aware linting (`parserOptions.projectService: true`), applied to `src/**/*.{ts,tsx}` only, because config files (`eslint.config.mjs`, `app.config.ts`, `scripts/`) are outside the TypeScript project • `react-native/no-inline-styles: error` (global) • `@eslint-community/eslint-comments/no-restricted-disable: ['error', 'react-hooks/*', 'design-system/*']` (those rules can never be disabled inline) • `i18next/no-literal-string` (JSX scope, **including attribute values** of Kagaz text props) • `no-restricted-imports`:
 - `axios` outside `lib/api-client`;
+- `useQuery`, `useMutation`, `useInfiniteQuery`, `useSuspenseQuery` from `@tanstack/react-query` outside `src/lib/api-client/**` → "use the react-query-kit hook from api/<resource>/ (§A6.2)";
+- `moment`, `date-fns`, `luxon` → "use dayjs"; `yup`, `joi`, `superstruct` → "use zod";
 - `react-native` named imports `Text`, `Pressable`, `TouchableOpacity`, `TouchableHighlight`, `TouchableWithoutFeedback`, `FlatList` (data lists), `Image`, `SafeAreaView`, `KeyboardAvoidingView` (each message names the Kagaz/stack replacement);
+- `react-native` named import `Modal` inside `src/components/overlays/**` → "global overlays use FullWindowOverlay, never Modal (§A8.1)";
 - `@react-native-async-storage/*`, `@expo/vector-icons`, `expo-font` (outside `app.config.ts`), `react-native-paper`, `tamagui`, `nativewind`, `@gluestack-ui/*`, `native-base`, `styled-components`;
 - `@lokal-app/kagaz-tokens`, and `@lokal-app/kagaz-brand-*` **root entries** (subpaths `/components`, `/icons`, `/geometry` allowed) outside `src/theme/**`; any brand subpath inside `src/components/shell/**`, `lib/`, `api/`, `stores/`, `hooks/`, `utils/`;
 - **the gateway rule:** `@lokal-app/kagaz-components` (any entry) and `@lokal-app/kagaz-brand-*/{components,icons,geometry}` outside `src/components/ui/**` and `src/theme/**` → error "import Kagaz from @/components/ui (§A7.8)"; `@lokal-app/kagaz-components/navigation` inside `src/theme/**` only in `navigationTheme.ts`;
 - `PressableSurface`, `shadowFor`, `blendOver` (Kagaz internals, not public); importNames `ThemeProvider` from `@/theme` outside `src/providers/**`; `createTheme`, `defineThemeOverrides` outside `src/theme/**`; `BottomNav`, `BottomNavItem` from `@/components/ui` inside `src/navigation/**`;
 - any `@lokal-app/kagaz-*/src/*` or `@lokal-app/kagaz-*/lib/*` deep path.
 
-`no-restricted-syntax` (non-`src/api/**` files): `ImportSpecifier[imported.name=/^Api(?!Error$)[A-Z]/]` — wire types stay in the API layer. `ApiError` (the normalized error envelope from `lib/api-client`, §A6.2 #2) is app-facing by design and is the one exemption — screen data hooks and `ErrorState` consume it.
+`no-restricted-syntax` (non-`src/api/**` files): `ImportSpecifier[imported.name=/^Api(?!Error$)[A-Z]/]` — wire types stay in the API layer. `ApiError` (the normalized error envelope from `lib/api-client`, §A6.2 #2) is app-facing by design and is the one exemption — screen data hooks and `ErrorState` consume it. Also `no-restricted-syntax`, all files: `TSAsExpression > TSNeverKeyword` (no `as never` casts, §A8); `CallExpression[callee.name=/^use[A-Z]\w*Store$/][arguments.length=0]` (Zustand is selector-only, §A6.3); and outside `src/api/**`, `Property[key.name='queryKey'] > ArrayExpression` (query keys come from `hook.getKey()`, §A6.2).
 
-**`import/no-restricted-paths` zones** (the §A3 matrix): theme imports nothing from src • lib never imports spine/features/theme • components/** never import api/stores/screens • components/ui imports nothing from src/ except theme/ (adapters only) • components/shell imports only theme/utils/components/ui (+ its wrapped lib) • hooks never import api/stores/screens/components • stores never import screens/components/api/theme • api never imports components/screens/stores • features never import other features or spine stores/screens • only barrels importable from features.
+**Folder naming:** `check-file/folder-naming-convention` — every folder under `src/` is `KEBAB_CASE` (§A4). File names are not linted; the scaffold skills produce them.
+
+**`import/no-restricted-paths` zones** (the §A3 matrix): theme imports nothing from src • utils imports nothing from src except utils (target `./src/utils/**/*`, from `['./src/*', '!./src/utils']`; type-only imports included) • lib never imports spine/features/theme • components/** never import api/stores/screens (sole exception: `components/overlays/**` may import `src/stores/**` — only `use…OverlayStore` specifiers, enforced by `no-restricted-syntax` — plus `src/navigation/navigationRef` and `src/lib/analytics`) • components/ui imports nothing from src/ except theme/ (adapters only) • components/shell imports only theme/utils/components/ui (+ its wrapped lib) • hooks never import api/stores/screens/components • stores never import screens/components/api/theme • api never imports components/screens/stores • features never import other features or spine stores/screens • only barrels importable from features.
 
 **Token-value lint — two tiers. Default: local rule. Opt-in: Kagaz's token-police.** Exactly one of the two is active; `eslint.config.mjs` switches with one flag.
 
@@ -1012,8 +1116,13 @@ tokenPolice
 - `design-system/no-layer-root-barrels` — `index.ts` outside the §A5 whitelist, or any `export … from '@lokal-app/kagaz-*'` outside `src/components/ui/` and `src/theme/` → error.
 - `design-system/kagaz-gateway-pass-through` — in `src/components/ui/{kagaz,brand,navigation}.ts`: any statement other than `export { … } from '@lokal-app/kagaz-…'`, any `export *` from a Kagaz package, any `as` alias (except the ADR'd `<Brand><Name>`) → error; in `adapters/`: a file without the `// KAGAZ-ADAPTER(<version>)` first line or without its `docs/kagaz-gaps.md` row → error.
 - `design-system/kagaz-gap-ledger` — a file whose first line is `// KAGAZ-GAP(<url>)` whose URL is not in `docs/kagaz-gaps.md` → error.
+- `design-system/memo-requires-reason` — a `useMemo(` / `useCallback(` call or a `memo(` / `React.memo(` wrapper without a `// MEMO: <reason>` comment on the line directly above → error (§A10 #13).
 
 **Repo gate `pnpm kagaz:check`** (`scripts/kagaz-check.mjs`, part of `check-all`): exactly one `@lokal-app/kagaz-brand-*` dependency; it matches `src/theme/brand.ts` and the `app.config.ts` plugin; no other brand's name appears in any `src/` import; `@lokal-app/kagaz-components` pinned exactly and equal to the resolved `@lokal-app/kagaz-tokens` version; the brand version's `peerDependencies` accept them; **exactly one `@lokal-app/kagaz-components` instance in the lockfile** (two copies — e.g. resolved against different `react-native-svg` versions — would give the brand's components a different theme context and crash at runtime); token-value lint active (default rule on, or — if `USE_TOKEN_POLICE` is `true` — `@lokal-app/kagaz-token-police` installed (dev) at the same Kagaz release with both rules at `error` and the default rule off; never both, never neither); `react-native-svg` and `expo-font` installed; `kagaz-exports.json` generated from the installed Kagaz + brand versions; every name re-exported by `components/ui/` exists in the installed Kagaz (a stale gateway fails here, not at runtime); no `@lokal-app/kagaz-*` import outside `components/ui/` and `theme/`; no `patches/@lokal-app*`.
+
+**Dead-code gate `pnpm knip`** (part of `check-all` and CI): unused files, unused dependencies and unused exports → failure; unused exported types are not reported. Config `knip.json`: entries `index.js`, `src/App.tsx`, `app.config.ts` **and every barrel on the §A5 whitelist** (public surfaces may export more than the app uses yet — e.g. the six shell pieces, adapter slots, the Kagaz gateway); project `src/**`; `ignoreDependencies`: the §A0 locked-stack packages (the template's contract, installed before first use). With this config the bare skeleton passes (§C2 #2). It never changes how code is written — it only flags what nothing uses.
+
+*Principle for every check in §A12:* it catches a real bug or automates a rule this constitution already states. A check that only enforces a style preference is not added.
 
 ## A13. `App.tsx` bootstrap order (canonical)
 

@@ -9,6 +9,7 @@ const rules = {
   'no-layer-root-barrels': require('./rules/no-layer-root-barrels'),
   'kagaz-gap-ledger': require('./rules/kagaz-gap-ledger'),
   'kagaz-gateway-pass-through': require('./rules/kagaz-gateway-pass-through'),
+  'memo-requires-reason': require('./rules/memo-requires-reason'),
 };
 
 const plugin = { meta: { name: 'eslint-plugin-design-system', version: '2.0.0' }, rules };

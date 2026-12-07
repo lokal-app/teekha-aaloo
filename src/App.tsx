@@ -8,7 +8,7 @@ import { logger } from '@/lib/logger';
 import { initObservability } from '@/lib/observability';
 import { requestTrackingPermission } from '@/lib/permissions';
 import { initPush, registerNotificationHandlers } from '@/lib/push';
-import { getFlag, loadRemoteConfig } from '@/lib/remoteConfig';
+import { getFlag, loadRemoteConfig } from '@/lib/remote-config';
 import { isFirstRun, markLaunched, secureStorage } from '@/lib/storage';
 import { RootNavigator } from '@/navigation/RootNavigator';
 import { Providers } from '@/providers';

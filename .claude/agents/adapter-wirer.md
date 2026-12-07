@@ -1,7 +1,7 @@
 ---
 name: adapter-wirer
 description: Replace a lib/<slot>/ no-op adapter with a real vendor implementation
-  (analytics, crash, push, remoteConfig, observability, payment).
+  (analytics, crash, push, remote-config, observability, payment).
 tools: Read, Edit, Write, Grep, Glob, Bash
 ---
 You wire vendor SDKs into rn-template adapter slots. Procedure:

@@ -2,7 +2,7 @@
 description: Create an app component on the Kagaz design system at the correct ladder level
   (screen-local, area, common, icon) — after proving Kagaz doesn't already ship it. Use for
   ANY new component.
-argument-hint: "<ComponentName> [<area>|common|icon|screen:<area>/<screen>]"
+argument-hint: "<ComponentName> [<area>|common|icon|overlay|screen:<area>/<screen>]"
 allowed-tools: "Read Write Edit Grep Glob Bash"
 context: fork
 agent: ui-implementer
@@ -18,8 +18,11 @@ agent: ui-implementer
    If the name equals a Kagaz export → pick a business name (BookingCard, not Card/Button).
 1. Placement via the ladder: icon Kagaz lacks → components/icons/<Name>Icon.tsx (+ index.ts);
    used by exactly one screen → that screen's components/; shared in one area →
-   components/<area>/; cross-area business → components/common/. components/shell/ is CLOSED —
-   never create there (ADR).
+   components/<area>/; cross-area business → components/common/; a global overlay (shown by
+   app state from anywhere, API-free content) → components/overlays/<Name>Overlay.tsx plus its
+   stores/<area>/<name>OverlayStore.ts via /add-store (visible, client-only payload, show/hide/
+   reset) — follow §A8.1 rules 1-7 and ask the developer where it is mounted.
+   components/shell/ is CLOSED — never create there (ADR).
 2. Scaffold: named export function, type Props, composed ONLY of Kagaz components/primitives
    imported from @/components/ui (never @lokal-app/*);
    layout via VStack/HStack/Box token props; text via <Text variant color>; remaining styles in a

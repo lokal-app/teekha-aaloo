@@ -4,7 +4,7 @@
   "permissions": {
     "allow": [
       "Bash(pnpm lint:*)", "Bash(pnpm lint)", "Bash(pnpm type-check)",
-      "Bash(pnpm check-all)", "Bash(pnpm kagaz:check)", "Bash(pnpm test:*)",
+      "Bash(pnpm check-all)", "Bash(pnpm kagaz:check)", "Bash(pnpm knip)", "Bash(pnpm test:*)",
       "Bash(node scripts/kagaz-exports.mjs)", "Bash(git status)",
       "Bash(git diff:*)", "Bash(git log:*)"
     ],

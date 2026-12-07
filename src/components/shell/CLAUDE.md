@@ -1,5 +1,5 @@
 # components/shell/ — the app shell Kagaz deliberately leaves to apps (CLOSED list)
-Exactly six: Screen, LoadingState, ErrorState, EmptyState, BottomSheet/, ToastMessage + index.ts.
+Exactly six: Screen, LoadingState, ErrorState, EmptyState, BottomSheet (in bottom-sheet/), ToastMessage + index.ts.
 A seventh file fails lint (design-system/locked-folders); extending = ADR proving Kagaz won't own it.
 Built ONLY from @/components/ui (Spinner, Text, Button, FloatingSnackbar, VStack…)
 + createStyles(tokens) + the one locked-stack lib each wraps (safe-area-context,

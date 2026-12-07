@@ -17,7 +17,7 @@ const SHAPES = [
     allow: [
       /^(Screen|LoadingState|ErrorState|EmptyState|ToastMessage)\.tsx$/,
       /^index\.ts$/,
-      /^BottomSheet\/BottomSheet\.tsx$/,
+      /^bottom-sheet\/BottomSheet\.tsx$/,
     ],
     why: 'components/shell is a closed list of six (§A7.5)',
   },

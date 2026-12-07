@@ -10,7 +10,7 @@ export const SUPPORTED_LANGUAGES = ['en'] as const;
 export type Language = (typeof SUPPORTED_LANGUAGES)[number];
 export const DEFAULT_LANGUAGE: Language = 'en';
 
-export const resources = {
+const resources = {
   en: { translation: en },
 } as const;
 

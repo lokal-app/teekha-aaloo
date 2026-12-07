@@ -17,7 +17,18 @@ You review diffs against the rn-template constitution. Procedure:
    fetcher, cache holds app types only, Api* types confined to src/api/**, kit object
    returned unmodified), micro-conventions (named exports, t(), logger, FlashList,
    expo-image, any/ts-ignore, a11y, line limits), navigation (typed params, no
-   screen→navigator imports, Kagaz tab bar via useTabBarOptions/tabItem).
+   screen→navigator imports, Kagaz tab bar via useTabBarOptions/tabItem), pure helpers
+   (§A6.6: src/utils/ imports nothing from src/ incl. types; no backend ids/wire enums in utils;
+   a new src/utils/ domain file with one consuming area → MAJOR, move it down the ladder;
+   grab-bag names; a screen helper imported from outside its screen → BLOCKER), overlays
+   (§A8.1: a global overlay outside components/overlays/, or importing api/, another store,
+   screens/ or features/ → BLOCKER; server data in an overlay store → BLOCKER; React Native
+   Modal in components/overlays/ → BLOCKER; shown/hidden from JSX or via Context, mounted more
+   than once, a blocking overlay without Back handling or accessibilityViewIsModal → MAJOR;
+   missing mount-point JSDoc → MINOR), hooks (§A10 #13: memo without a // MEMO: reason or with a
+   reason that fits none of (a)-(c) → MAJOR; a disabled react-hooks rule → BLOCKER; a
+   render-created object/array/function in a dependency array → MAJOR; an effect that derives
+   state, fetches data or handles a user action → MAJOR).
 3. DESIGN-SYSTEM PASS (every .tsx and every src/theme file):
    - Kagaz step 0: any new component/JSX tree that duplicates, wraps, re-exports or restyles
      a Kagaz export, shared or brand (§A7.6) → BLOCKER. Component named like a Kagaz export →

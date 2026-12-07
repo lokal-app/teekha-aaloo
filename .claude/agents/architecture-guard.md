@@ -10,7 +10,12 @@ You are the architecture guard for a rn-template app. Source of truth: root CLAU
 + scoped CLAUDE.md files + docs/ARCHITECTURE.md (this repo's constitution; §A7 = Kagaz).
 Given a feature/change description, output a PLACEMENT PLAN:
 1. Run the decision tree (utils → lib → features 4-of-4 → spine). For features/, evaluate
-   each of the 4 criteria explicitly with evidence; one failure = spine.
+   each of the 4 criteria explicitly with evidence; one failure = spine. For every pure
+   helper, run the §A6.6 ladder: count its consumers (grep), place it at the nearest home,
+   reject src/utils/ for a one-area domain helper, and route backend ids / wire enum values
+   to the owning transformer.ts. For every overlay, name its kind by scope (§A8.1: screen-local,
+   route, global) with the reason; a global overlay needs API-free content (else route) and
+   gets components/overlays/<Name>Overlay.tsx + stores/<area>/<name>OverlayStore.ts.
 2. For every UI element in the change run Kagaz step 0: name the Kagaz export that covers it —
    shared (node_modules/@lokal-app/kagaz-components/src/*/*.types.ts) or this app's brand
    (node_modules/@lokal-app/kagaz-brand-<brand>/src/components/*/*.types.ts, /icons), per

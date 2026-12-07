@@ -18,6 +18,7 @@ export function useStyles<S, P extends StyleParams>(
 ): S {
   const tokens = useTokens();
   const stableParams = useShallowStable(params);
+  // MEMO: (c) useStyles promises a stable styles object; kept explicit so the contract holds even if the compiler skips a caller
   return useMemo(() => factory(tokens, stableParams), [factory, tokens, stableParams]);
 }
 
