@@ -1,1 +1,6 @@
+# Commits are attributed to their human author only — no AI co-author trailers.
+if grep -Eiq '^co-authored-by:.*(claude|anthropic)' "$1"; then
+  echo "commit-msg: remove the Claude/AI Co-Authored-By trailer — commits are attributed to their author only." >&2
+  exit 1
+fi
 pnpm exec commitlint --edit "$1"
