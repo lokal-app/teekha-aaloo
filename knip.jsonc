@@ -1,0 +1,44 @@
+// Dead-code gate (§A12): unused files, dependencies and exports fail `pnpm knip` (part of check-all + CI).
+// Public surfaces are entries, so exporting more than the app uses yet is fine there.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      // index.js and app.config.ts are found by knip's Expo plugin; these are the public surfaces.
+      "entry": [
+        "src/App.tsx",
+        // Every barrel on the §A5 whitelist.
+        "src/components/ui/*.ts",
+        "src/components/shell/index.ts",
+        "src/components/icons/index.ts",
+        "src/theme/index.ts",
+        "src/lib/*/index.ts",
+        "src/stores/*/index.ts",
+        "src/screens/*/*/index.ts",
+        "src/features/*/index.ts",
+        // Locked §A7.2 theme file, used once a skin exists.
+        "src/theme/mergeOverrides.ts",
+      ],
+      "project": ["src/**/*.{ts,tsx}"],
+      "ignoreDependencies": [
+        // §A0 locked-stack packages: the template's contract, installed before first use.
+        "@hookform/resolvers",
+        "@shopify/flash-list",
+        "dayjs",
+        "react-hook-form",
+        "react-query-kit",
+        // Inferred by knip's Expo plugin, not used: §A0 says expo-system-ui is added only for
+        // "follow system", and this app ships no OTA updates.
+        "expo-system-ui",
+        "expo-updates",
+        // Opt-in token lint, imported only when USE_TOKEN_POLICE is true (§A12).
+        "@lokal-app/kagaz-token-police",
+      ],
+    },
+  },
+  "ignoreWorkspaces": ["eslint-plugin-design-system"],
+  "rules": {
+    // Unused exported types are not reported (§A12).
+    "types": "off",
+  },
+}

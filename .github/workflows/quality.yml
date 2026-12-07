@@ -25,3 +25,4 @@ jobs:
       - run: pnpm lint --max-warnings=0
       - run: pnpm type-check
       - run: pnpm kagaz:check
+      - run: pnpm knip

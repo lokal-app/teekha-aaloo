@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 
 // Constitution §A12 — ESLint as architecture enforcement. Changing any rule here = ADR.
+import eslintComments from '@eslint-community/eslint-plugin-eslint-comments';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import expoConfig from 'eslint-config-expo/flat.js';
+import checkFile from 'eslint-plugin-check-file';
 import designSystem from 'eslint-plugin-design-system';
 import i18next from 'eslint-plugin-i18next';
 import prettierRecommended from 'eslint-plugin-prettier/recommended';
-import reactCompiler from 'eslint-plugin-react-compiler';
 import reactNative from 'eslint-plugin-react-native';
 import simpleImportSort from 'eslint-plugin-simple-import-sort';
 
@@ -29,7 +30,13 @@ const BRAND_ONLY = Object.values(kagazExports.brandSubpaths ?? {}).flat();
 const TS_FILES = ['**/*.ts', '**/*.tsx'];
 const SRC_FILES = ['src/**/*.ts', 'src/**/*.tsx'];
 
-function restrictedImports({ allowAxios = false, inFeature = false, kagazGateway = false } = {}) {
+function restrictedImports({
+  allowAxios = false,
+  allowQueryHooks = false,
+  inFeature = false,
+  kagazGateway = false,
+  inOverlay = false,
+} = {}) {
   return [
     'error',
     {
@@ -42,6 +49,32 @@ function restrictedImports({ allowAxios = false, inFeature = false, kagazGateway
                 message: 'axios lives only in src/lib/api-client (§A6.2) — use apiClient.',
               },
             ]),
+        ...(allowQueryHooks
+          ? []
+          : [
+              {
+                name: '@tanstack/react-query',
+                importNames: ['useQuery', 'useMutation', 'useInfiniteQuery', 'useSuspenseQuery'],
+                message: 'Use the react-query-kit hook from api/<resource>/ (§A6.2).',
+              },
+            ]),
+        ...['moment', 'date-fns', 'luxon'].map((name) => ({
+          name,
+          message: 'Dates use dayjs (§A0).',
+        })),
+        ...['yup', 'joi', 'superstruct'].map((name) => ({
+          name,
+          message: 'Validation uses zod (§A0).',
+        })),
+        ...(inOverlay
+          ? [
+              {
+                name: 'react-native',
+                importNames: ['Modal'],
+                message: 'Global overlays use FullWindowOverlay, never Modal (§A8.1).',
+              },
+            ]
+          : []),
         {
           name: 'react-native',
           importNames: ['FlatList', 'SectionList'],
@@ -146,7 +179,43 @@ function restrictedImports({ allowAxios = false, inFeature = false, kagazGateway
   ];
 }
 
+// Global overlays (components/overlays/) are the one components/ folder that may read a store —
+// only their own overlay store (§A8.1), so this zone is dropped for them below.
+const COMPONENTS_STORES_ZONE = {
+  target: './src/components',
+  from: './src/stores',
+  message: 'Components never read stores — data arrives via props (§A3; overlays: §A8.1).',
+};
+
+// §A12 no-restricted-syntax, split by where each selector applies.
+const SYNTAX_EVERYWHERE = [
+  {
+    selector: 'TSAsExpression > TSNeverKeyword',
+    message: 'No `as never` casts — type the value (navigation params: §A8).',
+  },
+  {
+    selector: 'CallExpression[callee.name=/^use[A-Z]\\w*Store$/][arguments.length=0]',
+    message: 'Zustand is selector-only: useXStore((s) => s.field) (§A6.3).',
+  },
+];
+const SYNTAX_OUTSIDE_API = [
+  {
+    selector: 'ImportSpecifier[imported.name=/^Api(?!Error$)[A-Z]/]',
+    message: 'Api* wire types never leave src/api/** — import the clean app type (§A6.2 #3).',
+  },
+  {
+    selector: "Property[key.name='queryKey'] > ArrayExpression",
+    message: 'Query keys come from hook.getKey() — never hand-written arrays (§A6.2).',
+  },
+];
+
 const layerZones = [
+  {
+    target: './src/utils',
+    from: './src',
+    except: ['./utils'],
+    message: 'utils/ imports nothing from src/ except other utils/ files — not even types (§A6.6).',
+  },
   {
     target: './src/theme',
     from: './src',
@@ -185,9 +254,10 @@ const layerZones = [
   },
   {
     target: './src/components',
-    from: ['./src/api', './src/stores', './src/screens'],
-    message: 'Components never fetch or read stores — data arrives via props (§A3).',
+    from: ['./src/api', './src/screens'],
+    message: 'Components never fetch — data arrives via props (§A3).',
   },
+  COMPONENTS_STORES_ZONE,
   {
     target: './src/hooks',
     from: ['./src/api', './src/stores', './src/screens', './src/components'],
@@ -255,13 +325,38 @@ export default defineConfig([
   {
     files: SRC_FILES,
     plugins: {
-      'react-compiler': reactCompiler,
       'react-native': reactNative,
       i18next,
       'design-system': designSystem,
+      '@eslint-community/eslint-comments': eslintComments,
+      'check-file': checkFile,
     },
     rules: {
-      'react-compiler/react-compiler': 'error',
+      // React Compiler + Rules of Hooks come from eslint-config-expo (react-hooks v7); the ones it
+      // ships as warnings are raised to errors (§A0, §A10 #13, §A12).
+      'react-hooks/exhaustive-deps': 'error',
+      'react-hooks/incompatible-library': 'error',
+      'react-hooks/unsupported-syntax': 'error',
+      '@eslint-community/eslint-comments/no-restricted-disable': [
+        'error',
+        'react-hooks/*',
+        'design-system/*',
+      ],
+      // Bug catchers (§A12).
+      'react/jsx-no-leaked-render': ['error', { validStrategies: ['ternary', 'coerce'] }],
+      'react/no-unstable-nested-components': ['error', { allowAsProps: true }],
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          vars: 'all',
+          args: 'none',
+          ignoreRestSiblings: true,
+          caughtErrors: 'all',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+        },
+      ],
+      'check-file/folder-naming-convention': ['error', { 'src/**/': 'KEBAB_CASE' }],
       'no-console': 'error',
       'react-native/no-inline-styles': 'error',
       'i18next/no-literal-string': [
@@ -294,15 +389,28 @@ export default defineConfig([
         },
       ],
       'no-restricted-imports': restrictedImports(),
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: 'ImportSpecifier[imported.name=/^Api(?!Error$)[A-Z]/]',
-          message: 'Api* wire types never leave src/api/** — import the clean app type (§A6.2 #3).',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...SYNTAX_EVERYWHERE, ...SYNTAX_OUTSIDE_API],
       'import/no-restricted-paths': ['error', { zones: layerZones }],
       ...designSystem.configs.recommended.rules,
+    },
+  },
+
+  // Type-aware bug catchers (§A12) — src/ only: config files are outside the TypeScript project.
+  {
+    files: SRC_FILES,
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: true }],
+      '@typescript-eslint/no-misused-promises': [
+        'error',
+        { checksVoidReturn: { attributes: false } },
+      ],
+      '@typescript-eslint/switch-exhaustiveness-check': [
+        'error',
+        { considerDefaultExhaustiveForUnions: true },
+      ],
     },
   },
 
@@ -312,7 +420,7 @@ export default defineConfig([
     rules: { 'max-lines': ['error', { max: 250, skipBlankLines: true, skipComments: true }] },
   },
 
-  // utils/ imports nothing from src/ except types (§A3).
+  // utils/ imports nothing from src/ except other utils/ files — not even types (§A6.6).
   {
     files: ['src/utils/**/*.ts'],
     rules: {
@@ -322,8 +430,8 @@ export default defineConfig([
           patterns: [
             {
               group: ['@/*', '!@/utils', '!@/utils/*'],
-              allowTypeImports: true,
-              message: 'utils/ imports nothing from src/ except types (§A3).',
+              message:
+                'utils/ imports nothing from src/ except other utils/ files — not even types (§A6.6).',
             },
           ],
         },
@@ -406,13 +514,41 @@ export default defineConfig([
     : []),
   {
     files: ['src/lib/api-client/**/*.ts'],
-    rules: { 'no-restricted-imports': restrictedImports({ allowAxios: true }) },
+    rules: {
+      'no-restricted-imports': restrictedImports({ allowAxios: true, allowQueryHooks: true }),
+    },
+  },
+  // Global overlays (§A8.1): may read ONLY their own use<Name>OverlayStore, plus navigationRef and
+  // lib/analytics; never api/, other stores, screens/ or React Native Modal.
+  {
+    files: ['src/components/overlays/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': restrictedImports({ inOverlay: true }),
+      'import/no-restricted-paths': [
+        'error',
+        { zones: layerZones.filter((zone) => zone !== COMPONENTS_STORES_ZONE) },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        ...SYNTAX_EVERYWHERE,
+        ...SYNTAX_OUTSIDE_API,
+        {
+          selector:
+            'ImportDeclaration[source.value=/^@\\/stores\\//] > ImportSpecifier[imported.name!=/OverlayStore$/]',
+          message: 'An overlay reads only its own use<Name>OverlayStore (§A8.1).',
+        },
+      ],
+    },
   },
   {
     files: ['src/features/**/*.{ts,tsx}'],
     rules: { 'no-restricted-imports': restrictedImports({ inFeature: true }) },
   },
-  { files: ['src/api/**/*.ts'], rules: { 'no-restricted-syntax': 'off' } },
+  // Inside src/api/ the wire types and query-key definitions live — only the everywhere-rules apply.
+  {
+    files: ['src/api/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...SYNTAX_EVERYWHERE] },
+  },
   // lib/logger IS the sanctioned console sink that every other file must use (§A10 #3).
   { files: ['src/lib/logger/**/*.ts'], rules: { 'no-console': 'off' } },
 
