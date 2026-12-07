@@ -1,6 +1,6 @@
 ---
 description: Wire a real vendor SDK into a lib/<slot>/ adapter (analytics, crash, push,
-  remoteConfig, observability, payment). Use whenever a vendor integration is requested.
+  remote-config, observability, payment). Use whenever a vendor integration is requested.
 argument-hint: "<slot> <vendor>"
 allowed-tools: "Read Grep Glob Agent"
 context: fork

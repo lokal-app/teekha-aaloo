@@ -1,6 +1,6 @@
 # lib/ — infrastructure ONLY (the cardinal rule)
 Integrations and adapters: api-client, logger, storage, i18n, permissions, toast + vendor slots
-(analytics, crash, push, remoteConfig, observability, payment). A slot = index.ts (public
+(analytics, crash, push, remote-config, observability, payment). A slot = index.ts (public
 API) + types.ts (contract) + adapter.ts (impl; ships as no-op). Swap vendors by replacing
 adapter.ts only (/add-adapter). NO business code, NO imports from spine/features/theme, NO
 Kagaz and no UI: lib/toast's showToast() renders nothing (shell/ToastMessage does).

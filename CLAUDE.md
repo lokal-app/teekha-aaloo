@@ -33,19 +33,25 @@ Full text: docs/ARCHITECTURE.md (§A7 = the design-system contract).
   (@lokal-app/kagaz-token-police) is OPT-IN: only when the developer asks, via /enable-token-police.
 
 ## Where new code goes
-- Pure helper (no React, no side effects)        → src/utils/
+- Pure helper (no React, no side effects) → nearest home by consumer: one screen → its folder;
+  one store area → stores/<area>/utils/; one feature → its utils.ts; domain-neutral or ≥2 areas →
+  src/utils/ (imports nothing from src/, not even types; no backend ids — those go in transformer.ts)
 - Infrastructure / integration (no business)     → src/lib/
 - Isolated feature (4-of-4: own domain, terminal navigator, no spine state,
   deletable in one PR)                            → src/features/<name>/
 - Otherwise (the common case) → spine: api/<resource>/ • components/<area|common|shell|icons>/ •
   screens/<area>/<screen>/ • stores/<area>/ • hooks/use<Name>.ts (hooks/ is the ONE flat folder)
+- UI above screens (§A8.1): one screen → that screen; navigable / has a result → a route (modal
+  presentation); app-wide → components/overlays/<Name>Overlay.tsx + stores/<area>/<name>OverlayStore
+  (reads only its own store, navigationRef, lib/analytics; no api; mounted once, anywhere).
 - New top-level src/ folder, new shell primitive, new dependency, Kagaz version change → STOP, ADR
   (Kagaz upgrades only via /kagaz-upgrade).
 
 ## Dependency direction (one-way)
 theme → Kagaz only • components/ui → Kagaz only (the gateway) • utils → nothing • lib → utils
 only (never Kagaz) • hooks → lib+utils+theme • components/shell → ui+theme+utils •
-components/* → ui+shell+icons+theme+utils+hooks (NEVER api/stores/screens, NEVER @lokal-app/*) •
+components/* → ui+shell+icons+theme+utils+hooks (NEVER api/stores/screens, NEVER @lokal-app/*;
+components/overlays/ adds only its own overlay store + navigationRef + lib/analytics) •
 stores → lib+utils • api → lib+utils • screens → all of the above (Kagaz via ui only) •
 features → leaf (never other features, never spine stores/screens). Components never fetch or
 read stores — data arrives via props.
@@ -99,7 +105,9 @@ at layer roots, never cascading, never partial; only components/ui re-exports Ka
 ## Always
 t() for every user-facing string INCLUDING Kagaz label/accessibility props (never rely on
 Kagaz's English defaults) • lib/logger not console • FlashList not FlatList • expo-image not
-Image • dayjs • zod • no any/ts-ignore/non-null on optional tokens.
+Image • dayjs • zod • no any/ts-ignore/non-null on optional tokens • React Compiler is on: no
+useMemo/useCallback/memo without a `// MEMO: <reason>`, never disable react-hooks rules, deps =
+specific fields (never render-created objects), effects only to sync with outside systems.
 
 ## Workflow
 Scaffold via skills: /create-screen /create-component /add-api-resource /add-store
@@ -107,4 +115,4 @@ Scaffold via skills: /create-screen /create-component /add-api-resource /add-sto
 /add-skin /kagaz-upgrade (+ /enable-token-police, only when the developer asks). Delegate UI work to ui-implementer, Figma→Kagaz mapping to
 kagaz-resolver, reviews to pr-reviewer, placement questions to architecture-guard.
 After edits, hooks run lint on changed files and type-check at Stop — fix failures before
-finishing; never disable a rule to pass. pnpm check-all = lint + type-check + kagaz:check.
+finishing; never disable a rule to pass. pnpm check-all = lint + type-check + kagaz:check + knip.

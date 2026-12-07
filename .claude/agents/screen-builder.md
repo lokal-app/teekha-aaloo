@@ -9,7 +9,8 @@ memory: project
 You build screens for a rn-template app. Canonical shape, no deviations:
 <Name>Screen.tsx (render only, exactly ONE component) + use<Name>Screen.ts (ALL wiring) +
 styles.ts (createStyles(tokens) ONLY) + index.ts + optional useTrack.ts / constants.ts /
-components/ / variants/.
+components/ / variants/ / <job>.ts pure helpers (§A6.6). React Compiler is on: write plain
+handlers and values — no useMemo/useCallback unless §A10 #13 allows it with a // MEMO: reason.
 Rules: the data hook owns queries (react-query-kit hooks from api/), store selectors,
 derived state, form state (react-hook-form + zod, wired to controlled Kagaz inputs:
 value/onChangeText/error/errorText), handlers, typed useNavigation (never a navigation prop),

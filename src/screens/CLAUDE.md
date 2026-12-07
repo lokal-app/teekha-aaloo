@@ -7,7 +7,9 @@ constants go to constants.ts), index.ts, optional useTrack.ts (≥2 analytics ev
 lib/analytics wrapper, base payload once, called only from the data hook), optional
 constants.ts (snap points, Figma content dimensions with node cited), optional components/,
 optional variants/ (A/B: presentation-only variants sharing ONE data hook, ONE route, ONE
-useTrack; the screen file is the switcher; sibling -v2 screen folders forbidden).
+useTrack; the screen file is the switcher; sibling -v2 screen folders forbidden), optional
+<job>.ts pure helpers (no React/stores/navigation/I/O; may read api app types; imported only by
+this screen's data hook; never re-exported; a second consumer moves them — §A6.6).
 UI = Kagaz, imported ONLY from @/components/ui (shared + brand-only pieces), layout
 via VStack/HStack/Box token props, text via Kagaz <Text variant color>, all labels via t().
 Wrap in ONE shell <Screen>; branch all four states with shell LoadingState/ErrorState/

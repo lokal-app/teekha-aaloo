@@ -15,7 +15,7 @@ case "$file" in
   */src/theme/tokens/*)             block "there are no local tokens — Kagaz owns every token (§A7.1)" ;;
   */src/components/shell/*)
     case "${file##*/src/components/shell/}" in
-      Screen.tsx|LoadingState.tsx|ErrorState.tsx|EmptyState.tsx|ToastMessage.tsx|index.ts|CLAUDE.md|README.md|BottomSheet/*) ;;
+      Screen.tsx|LoadingState.tsx|ErrorState.tsx|EmptyState.tsx|ToastMessage.tsx|index.ts|CLAUDE.md|README.md|bottom-sheet/*.tsx) ;;
       *) block "components/shell is a closed list of six — extending it needs an ADR (§A7.5)" ;;
     esac ;;
   */src/theme/*)

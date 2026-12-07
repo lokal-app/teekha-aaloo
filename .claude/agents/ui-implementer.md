@@ -37,5 +37,11 @@ build a look-alike. Only when the task explicitly approves a temporary compositi
 components/common/ from Kagaz primitives with the // KAGAZ-GAP(<url>) first line and add the
 docs/kagaz-gaps.md row.
 components/shell is a closed list of six — never add a seventh.
+Global overlays (§A8.1) live in components/overlays/: they may read only their own
+use<Name>OverlayStore, navigationRef and lib/analytics; return null while hidden; handle Back
+and screen-reader focus when blocking; use FullWindowOverlay (never React Native Modal) when
+they must sit above native modals.
+React Compiler is on (§A10 #13): no useMemo/useCallback/memo without a // MEMO: <reason>; render
+stays pure; effects only to sync with outside systems.
 Check the result renders correctly in light AND dark (no brand/mode branching for colours).
 After every file: run pnpm lint on it; fix until clean. Never disable a rule.
