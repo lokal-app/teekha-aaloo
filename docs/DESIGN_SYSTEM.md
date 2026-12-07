@@ -3,13 +3,14 @@
 Teekha Aaloo's UI is built on **Kagaz**, Lokal's design system. The full contract is
 [ARCHITECTURE.md §A7](ARCHITECTURE.md); this page is the app-specific record.
 
-|               |                                                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Brand         | **gaming** (`@lokal-app/kagaz-brand-gaming`) — Kanit + Plus Jakarta Sans, fonts embedded at build time                                      |
-| Kagaz         | `@lokal-app/kagaz-components` + `@lokal-app/kagaz-tokens` `1.0.0-next.2` (exact pins)                                                       |
-| Brand package | `1.0.0-next.1` — ships `/components` (PlayCard, Pipe, ProgressBar), `/icons` (CoinIcon, PlayIcon, LockIcon), `/geometry`                    |
-| Token lint    | default: `design-system/no-raw-style-values`. token-police: **not enabled** (opt-in via `/enable-token-police`; not yet published by Kagaz) |
-| Storybook     | https://kagaz-storybook.internal.getlokalapp.com/                                                                                           |
+|                     |                                                                                                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Brand               | **gaming** (`@lokal-app/kagaz-brand-gaming`) — Kanit + Plus Jakarta Sans, fonts embedded at build time                                                                            |
+| Kagaz               | `@lokal-app/kagaz-components` + `@lokal-app/kagaz-tokens` `1.0.0-next.2` (exact pins)                                                                                             |
+| Brand package       | `1.0.0-next.1` — ships `/components` (PlayCard, Pipe, ProgressBar), `/icons` (CoinIcon, PlayIcon, LockIcon), `/geometry`                                                          |
+| Brand Figma library | `<TODO(design): add the link>` — the Gaming brand's shared design-system Figma file, which every Gaming app reuses (what ARCHITECTURE.md §A7.7 means by a brand-unique component) |
+| Token lint          | default: `design-system/no-raw-style-values`. token-police: **not enabled** (opt-in via `/enable-token-police`; not yet published by Kagaz)                                       |
+| Storybook           | https://kagaz-storybook.internal.getlokalapp.com/                                                                                                                                 |
 
 ## The two gateways
 
