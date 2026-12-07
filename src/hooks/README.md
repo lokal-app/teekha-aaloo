@@ -5,4 +5,4 @@
 **Does NOT:** anything importing `api/` or `stores/` (that composition happens only in screen
 data hooks), screen data hooks (→ the screen folder), store selectors (→ `stores/<area>/`).
 **Imports allowed:** `lib/`, `utils/`, `theme/` only. **No index.ts.**
-**Lint:** `import/no-restricted-paths` (hooks zone), `max-lines` 150.
+**Lint:** `import/no-restricted-paths` (hooks zone). Hook files have no length limit.
