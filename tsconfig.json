@@ -2,35 +2,18 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "allowImportingTsExtensions": true,
     "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
     "forceConsistentCasingInFileNames": true,
     "paths": {
-      "@/*": [
-        "./src/*"
-      ],
-      "@env": [
-        "./src/lib/env.ts"
-      ],
-      "@assets/*": [
-        "./assets/*"
-      ],
-      "@modules/*": [
-        "./modules/*"
-      ]
+      "@/*": ["./src/*"],
+      "@env": ["./src/lib/env.ts"],
+      "@assets/*": ["./assets/*"],
+      "@modules/*": ["./modules/*"]
     }
   },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx"
-  ],
-  "exclude": [
-    "node_modules",
-    "android",
-    "ios",
-    "eslint-plugin-design-system"
-  ]
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules", "android", "ios", "eslint-plugin-design-system"]
 }

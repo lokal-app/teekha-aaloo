@@ -28,6 +28,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     predictiveBackGestureEnabled: false,
   },
   plugins: ['expo-dev-client', 'expo-secure-store', 'expo-image', '@lokal-app/kagaz-brand-gaming'],
+  // §A0: set explicitly — this app's config never inherits Expo's default-template setting.
+  experiments: { reactCompiler: true },
   extra: {
     ...ClientEnv,
     ...(BuildTimeEnv.EAS_PROJECT_ID ? { eas: { projectId: BuildTimeEnv.EAS_PROJECT_ID } } : {}),
