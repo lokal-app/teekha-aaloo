@@ -61,15 +61,24 @@ not in the app. For anything missing, follow the gap protocol (ARCHITECTURE.md �
 ## Quality gates
 
 ```bash
-pnpm check-all     # lint (--max-warnings=0 in CI) + type-check + kagaz:check
+pnpm check-all     # lint (--max-warnings=0 in CI) + type-check + kagaz:check + knip
 pnpm kagaz:check   # one brand, exact pins, single Kagaz instance, gateway intact, generated files fresh
+pnpm knip          # dead code: unused files, dependencies and exports (config: knip.jsonc)
 pnpm kagaz:exports # regenerate eslint-plugin-design-system/kagaz-exports.json after a Kagaz change
 pnpm doctor        # expo-doctor
 ```
 
-Lint includes the local `eslint-plugin-design-system` (10 rules: token values, motion, the styling
+Lint includes the local `eslint-plugin-design-system` (11 rules: token values, motion, the styling
 pattern, layout-only `style` on Kagaz elements, no shadowed Kagaz names, translated Kagaz labels,
-locked folders, barrels, the gap ledger, and the pass-through gateway).
+locked folders, barrels, the gap ledger, the pass-through gateway, and a reason for every manual
+memo), plus bug catchers (leaked JSX renders, unhandled promises, non-exhaustive switches, nested
+components, unused vars) and lint for the architecture rules (layer imports, selector-only Zustand,
+react-query-kit only, kebab-case folders). Every check catches a real bug or enforces a rule the
+Constitution already states — none only enforces style (§A12).
+
+**React Compiler is on** (`app.config.ts` `experiments.reactCompiler`). Write plain functions and
+values: no `useMemo` / `useCallback` / `memo` unless a `// MEMO: <reason>` comment says why, and
+never disable a `react-hooks` rule (§A10 #13).
 
 ## Claude Code harness
 
@@ -77,39 +86,39 @@ Everything lives in `.claude/`. Scaffold through skills rather than by hand.
 
 ### Skills (`/<name>`)
 
-| Skill                  | Use it to                                                                                                                         |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `/implement-feature`   | Build a whole feature from a PRD (+ optional Figma URL / Postman collection): plan → approval → api → state → UI → flows → review |
-| `/figma-implement`     | Turn Figma designs into code through gated stages: extract → resolve against Kagaz → compositions → screens → flows → verify      |
-| `/create-screen`       | Scaffold `screens/<area>/<screen>/` in the canonical shape from Kagaz + the shell, and register the route                         |
-| `/create-component`    | Add an app component (screen-local, area, `common` or icon) — only after Kagaz step 0 proves Kagaz doesn't ship it                |
-| `/add-api-resource`    | Scaffold `api/<resource>/` by hand (types + transformer + react-query-kit hooks)                                                  |
-| `/api-from-collection` | Generate `api/<resource>/` from a Postman collection (preferred when one exists)                                                  |
-| `/add-store`           | Create a Zustand store in `stores/<area>/` with the State/Actions shape                                                           |
-| `/create-feature`      | Run the 4-of-4 admission test, then scaffold `features/<name>/` (or send it to the spine)                                         |
-| `/add-adapter`         | Wire a real vendor SDK into a `lib/<slot>/` adapter (analytics, crash, push, …)                                                   |
-| `/add-skin`            | **New.** Add a named theme skin (e.g. festival) as Kagaz overrides — two files, no component changes                              |
-| `/kagaz-upgrade`       | **New.** Upgrade Kagaz in its own PR: refresh generated files, migrate breaking props in the gateway, retire gaps                 |
+| Skill                  | Use it to                                                                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `/implement-feature`   | Build a whole feature from a PRD (+ optional Figma URL / Postman collection): plan → approval → api → state → UI → flows → review  |
+| `/figma-implement`     | Turn Figma designs into code through gated stages: extract → resolve against Kagaz → compositions → screens → flows → verify       |
+| `/create-screen`       | Scaffold `screens/<area>/<screen>/` in the canonical shape from Kagaz + the shell, and register the route                          |
+| `/create-component`    | Add an app component (screen-local, area, `common`, icon or global overlay) — only after Kagaz step 0 proves Kagaz doesn't ship it |
+| `/add-api-resource`    | Scaffold `api/<resource>/` by hand (types + transformer + react-query-kit hooks)                                                   |
+| `/api-from-collection` | Generate `api/<resource>/` from a Postman collection (preferred when one exists)                                                   |
+| `/add-store`           | Create a Zustand store in `stores/<area>/` with the State/Actions shape                                                            |
+| `/create-feature`      | Run the 4-of-4 admission test, then scaffold `features/<name>/` (or send it to the spine)                                          |
+| `/add-adapter`         | Wire a real vendor SDK into a `lib/<slot>/` adapter (analytics, crash, push, …)                                                    |
+| `/add-skin`            | Add a named theme skin (e.g. festival) as Kagaz overrides — two files, no component changes                                        |
+| `/kagaz-upgrade`       | Upgrade Kagaz in its own PR: refresh generated files, migrate breaking props in the gateway, retire gaps                           |
 
 ### Agents
 
-| Agent                | Role                                                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `architecture-guard` | Decides where code goes and checks changes against the Constitution, including Kagaz step 0 and the gateway (read-only)                                 |
-| `pr-reviewer`        | Final gate: reviews a diff or PR against the Constitution, with a dedicated design-system pass (read-only)                                              |
-| `ui-implementer`     | Builds app UI on Kagaz (compositions, icons, screen layouts) — Kagaz step 0 first, imports via `@/components/ui`                                        |
-| `screen-builder`     | Builds complete screens from Kagaz (via `@/components/ui`), the shell, api hooks and stores                                                             |
-| `feature-builder`    | Implements isolated `features/<name>/` modules once they pass the 4-of-4 test                                                                           |
-| `adapter-wirer`      | Replaces a `lib/<slot>/` no-op adapter with a real vendor implementation                                                                                |
-| `figma-extractor`    | Figma stage 1: reads the file through MCP → `design-package.json`                                                                                       |
-| `kagaz-resolver`     | **New** (replaces `token-reconciler`). Figma stage 2: maps every Figma instance to a Kagaz export + props and every binding to a token; classifies gaps |
-| `flow-wirer`         | Figma stage 5 / navigation: registers screens with typed params and wires the flows; tabs via Kagaz `tabItem`                                           |
+| Agent                | Role                                                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `architecture-guard` | Decides where code goes and checks changes against the Constitution, including Kagaz step 0 and the gateway (read-only) |
+| `pr-reviewer`        | Final gate: reviews a diff or PR against the Constitution, with a dedicated design-system pass (read-only)              |
+| `ui-implementer`     | Builds app UI on Kagaz (compositions, icons, screen layouts) — Kagaz step 0 first, imports via `@/components/ui`        |
+| `screen-builder`     | Builds complete screens from Kagaz (via `@/components/ui`), the shell, api hooks and stores                             |
+| `feature-builder`    | Implements isolated `features/<name>/` modules once they pass the 4-of-4 test                                           |
+| `adapter-wirer`      | Replaces a `lib/<slot>/` no-op adapter with a real vendor implementation                                                |
+| `figma-extractor`    | Figma stage 1: reads the file through MCP → `design-package.json`                                                       |
+| `kagaz-resolver`     | Figma stage 2: maps every Figma instance to a Kagaz export + props and every binding to a token; classifies gaps        |
+| `flow-wirer`         | Figma stage 5 / navigation: registers screens with typed params and wires the flows; tabs via Kagaz `tabItem`           |
 
 ### Hooks
 
 - **UserPromptSubmit** adds a short rules reminder (incl. Kagaz step 0) to each prompt.
 - **PreToolUse (Bash)**: `guard-bash.sh` blocks destructive commands (`rm -r`, `git reset --hard`, force-push, `git clean -f`), dependency changes (ADR; Kagaz only via `/kagaz-upgrade`) and any Kagaz patching.
-- **PreToolUse (Edit/Write)**: `guard-edit.sh` (**new**) blocks `node_modules`, `theme/tokens/`, files outside the locked `components/ui`, `components/shell` and `theme` shapes, and Kagaz version edits.
+- **PreToolUse (Edit/Write)**: `guard-edit.sh` blocks `node_modules`, `theme/tokens/`, files outside the locked `components/ui`, `components/shell` and `theme` shapes, and Kagaz version edits.
 - **PostToolUse (Edit/Write)**: `lint-changed.sh` lints the files you changed.
 - **Stop**: `stop-type-check.sh` runs a type-check before the turn ends.
 
